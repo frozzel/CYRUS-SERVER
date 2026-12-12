@@ -1,146 +1,65 @@
-# Cyrus AI Avatar RAG Server
+# Arwin: AI Voice Assistant Server
 
-## 🧩 Step 1: Clarify Backend Goals
-Before designing, let’s confirm the backend’s core responsibilities:
+The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-4o, speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code.
 
-Conversational AI (RAG)
+https://github.com/user-attachments/assets/96ac6a56-6f0e-428d-80c0-6e03ef80d4a2
 
-Accept user queries from the frontend.
-Retrieve relevant business content (scraped + embedded).
-Generate contextual responses using OpenAI.
-Return both text and optional TTS audio URLs.
-Speech Services
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--4o_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square)
 
-Convert text responses to speech (Azure Speech or OpenAI TTS).
-Optionally handle speech‑to‑text input.
-Web Scraping + Embedding
+## How it works
 
-Crawl the business website (respecting robots.txt).
-Extract text, chunk, embed, and store in vector DB.
-Lead Capture + HubSpot Integration
+```mermaid
+flowchart LR
+    U["Visitor<br/>(voice or text)"] --> FE["React + 3D avatar<br/>front end"]
+    FE -- audio --> STT["/api/avatar/speech-to-text<br/>ffmpeg → OpenAI transcribe"]
+    STT --> FE
+    FE -- message --> CHAT["/api/avatar/talk"]
+    CHAT <--> DB[("MongoDB<br/>conversation memory<br/>+ lead fields")]
+    CHAT --> LLM["GPT-4o<br/>system prompt + history<br/>+ missing lead fields"]
+    LLM --> TTS["Azure Speech<br/>audio + visemes"]
+    TTS --> FE
+    CHAT -- "lead complete" --> HS["HubSpot<br/>contact + lead"]
+    CHAT -- "lead complete" --> EM["GPT-4o-mini summary<br/>emailed to the team"]
+    AG["Any AI agent"] -- MCP --> MCPS["/mcp<br/>search_contact · create_lead · create_ticket"]
+    MCPS --> HS
+```
 
-Store leads in MongoDB.
-Push qualified leads to HubSpot CRM.
-Content Generation + Publishing
+## Features
 
-Publish to HubSpot or social APIs.
-Admin / Monitoring
+- **Voice in, voice out.** Browser audio is converted with ffmpeg and transcribed with `gpt-4o-mini-transcribe`. Replies are spoken with Azure Neural TTS, which also returns viseme data so the avatar's mouth and face move in sync.
+- **Conversation memory.** Every conversation is stored in MongoDB (the last 40 messages are sent to the model). Records expire automatically after 60 days.
+- **Lead capture while chatting.** Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
+- **Hand-off to sales.** Once a lead is complete, it's created in HubSpot and GPT-4o-mini writes a short summary of the conversation that's emailed to the team.
+- **MCP server.** `/mcp` exposes HubSpot as Model Context Protocol tools (`search_contact`, `create_lead`, `create_ticket`), so any MCP-capable agent can look up contacts, create leads and open tickets.
+- **Housekeeping.** A nightly cron job clears out old generated audio files.
 
-Provide endpoints for logs, metrics, and configuration.
+## Project history
 
-## 🏗️ Step 2: Proposed Server Architecture
-High‑Level Modules
+Arwin started on OpenAI's Assistants / Agent Builder, using file search over uploaded company documents (hosted retrieval-augmented generation). When OpenAI retired that API, I moved the server to Chat Completions and kept memory, lead capture and voice. The next step is to rebuild retrieval in-house: scrape the site, store embeddings in MongoDB, and add the closest matches to each prompt.
+
+## API
+
+| Method | Route | What it does |
+| :-- | :-- | :-- |
+| POST | `/api/avatar/talk` | Chat turn: reply text, speech audio and visemes |
+| POST | `/api/avatar/talk2` | Intro greeting with speech |
+| POST | `/api/avatar/speech-to-text` | Upload audio, get a transcript |
+| POST | `/api/hubspot/search-contact` · `/create-lead` · `/create-ticket` | HubSpot actions |
+| GET/POST | `/mcp` | MCP endpoint for AI agents |
+
+## Run it locally
 
 ```bash
-/server
-├── src
-│   ├── app.js
-│   ├── routes
-│   ├── controllers
-│   ├── services
-│   │   ├── chatService.js
-│   │   ├── ragService.js
-│   │   ├── speechService.js
-│   │   ├── scraperService.js
-│   │   ├── leadService.js
-│   │   ├── hubspotService.js
-│   │   └── contentService.js
-│   ├── models
-│   ├── db
-│   ├── utils
-│   └── config
-├── package.json
-└── Dockerfile
+git clone https://github.com/frozzel/CYRUS-SERVER.git
+cd CYRUS-SERVER
+npm install
+# create a .env file with the values below
+npm run dev            # http://localhost:8080
 ```
- 
-## ⚙️ Step 3: Service Responsibilities & Data Flow
-1. Chat + RAG Service
-Flow:
 
-Frontend → /api/chat → chatController → chatService
-   ↳ ragService.retrieveContext(query)
-   ↳ OpenAI.generateResponse(context + query)
-   ↳ speechService.textToSpeech(response)
-   ↳ MongoDB.saveConversation()
-   → Return { text, audioUrl, metadata }
-Dependencies:
+Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN`, `HUBSPOT_OWNER_ID`, `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`.
 
-OpenAI API (LLM + embeddings)
-Vector DB (Pinecone / Weaviate / Mongo Atlas Vector)
-Azure Speech or OpenAI TTS
+**Front end:** [TALKING_AVATAR-MAIN](https://github.com/frozzel/TALKING_AVATAR-MAIN) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com)
 
-2. Scraper + Embedding Service
-Flow:
-
-Admin triggers /api/scrape
- → scraperService.fetchPages()
- → textChunker.split()
- → ragService.embedAndStore(chunks)
- → MongoDB.saveScrapeMetadata()
-Dependencies:
-
-Cheerio / Playwright / Puppeteer for scraping
-OpenAI Embeddings API
-Vector DB for storage
-
-3. Lead + HubSpot Service
-Flow:
-
-Frontend → /api/leads → leadController
-   ↳ leadService.validateLead()
-   ↳ leadService.qualifyLeadWithAI()
-   ↳ hubspotService.pushLead()
-   ↳ MongoDB.saveLead()
-Dependencies:
-
-HubSpot CRM API
-OpenAI for lead qualification
-
-4. Content Generation Service
-Flow:
-
-Admin → /api/content/generate
-   ↳ contentService.generateText(OpenAI)
-   ↳ contentService.generateImage(DALL‑E)
-   ↳ hubspotService.publishBlog()
-   ↳ MongoDB.saveContent()
-Dependencies:
-
-OpenAI (ChatGPT + DALL‑E)
-HubSpot API
-Social Media APIs (optional)
-
-5. Database Layer
-Store	Purpose
-MongoDB	Users, leads, conversations, scrape metadata, content logs
-Vector DB	Embedded text chunks for RAG retrieval
-
-## 🔐 Step 4: Security & Configuration
-Secrets: .env → API keys for OpenAI, Azure, HubSpot, etc.
-Auth: JWT for admin endpoints; CORS for frontend.
-Rate limiting: Express middleware (e.g., express-rate-limit).
-HTTPS: Enforced via reverse proxy (NGINX / Cloudflare).
-Data validation: Joi / Zod schemas for all inputs.
-
-## 🧪 Step 5: Development Phases (Server‑Only)
-Phase	Deliverable
-1. Scaffolding	Express app, routes, error handlers, Mongo connection
-2. Chat + RAG Core	/api/chat endpoint, OpenAI + Vector DB integration
-3. Speech Service	TTS integration, audio streaming
-4. Scraper Pipeline	Crawl → chunk → embed → store
-5. Lead Service	/api/leads, HubSpot integration
-6. Content Service	/api/content, DALL‑E + HubSpot publishing
-7. Testing & Security	Unit tests, env validation, rate limits
-8. Deployment	Docker + CI/CD pipeline
-
-## ⚠️ Step 6: Risks & Mitigations
-Risk	Mitigation
-API costs (OpenAI/Azure)	Implement caching + rate limits
-Scraping restrictions	Respect robots.txt + throttling
-HubSpot API limits	Queue requests + retry logic
-Vector DB scaling	Use managed service (Pinecone / Atlas Vector)
-Audio latency	Pre‑generate TTS or stream chunks
-Data privacy	Encrypt PII in MongoDB
-
-
-⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️
+---
+Built by [Dennis Hickox](https://linkedin.com/in/dennis-hickox-1b0a10227) · Cyrus Group Innovations · MIT License

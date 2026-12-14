@@ -129,6 +129,7 @@ exports.chatGpt = async (req, res) => {
           const conversationsId = req.body.conversationsId || req.body.conversationId;
           if (conversationsId) {
             conv = await Conversation.findOne({ conversationsId });
+            if (!conv) conv = new Conversation({ conversationsId });
             if (conv && typeof conv.addMessage === 'function') {
               await conv.addMessage('user', userMessage);
             }
@@ -141,6 +142,13 @@ exports.chatGpt = async (req, res) => {
         try {
           if (conv) {
             const found = extractContactFromText(userMessage);
+            const previous = conv.messages.at(-2);
+            if (!found.name && previous?.role === 'ai' &&
+                /\b(?:your|full|first|last) name\b/i.test(previous.text) &&
+                /^[\p{L}’'-]+(?: +[\p{L}’'-]+){0,3}[.!]?$/u.test(userMessage.trim()) &&
+                !/^(yes|no|sure|okay|ok|thanks|i|my)\b/i.test(userMessage.trim())) {
+              found.name = userMessage.trim().replace(/[.!]$/, '');
+            }
             let changed = false;
             conv.contact = conv.contact || {};
             if (found.name && !conv.contact.name) { conv.contact.name = found.name; changed = true; }
@@ -246,38 +254,13 @@ exports.chatGpt = async (req, res) => {
           console.error('Failed to append AI reply to conversation:', e);
         }
 
-        // Also scan the AI reply for any additional contact/lead details
-        try {
-          if (conv) {
-            const foundFromAI = extractContactFromText(reply);
-            let changedFromAI = false;
-            conv.contact = conv.contact || {};
-            if (foundFromAI.name && !conv.contact.name) { conv.contact.name = foundFromAI.name; changedFromAI = true; }
-            if (foundFromAI.email && !conv.contact.email) { conv.contact.email = foundFromAI.email; changedFromAI = true; }
-            if (foundFromAI.phone && !conv.contact.phone) { conv.contact.phone = foundFromAI.phone; changedFromAI = true; }
-            if (foundFromAI.projectGoals && !conv.contact.projectGoals) { conv.contact.projectGoals = foundFromAI.projectGoals; changedFromAI = true; }
-            if (foundFromAI.budget && !conv.contact.budget) { conv.contact.budget = foundFromAI.budget; changedFromAI = true; }
-            if (foundFromAI.timeline && !conv.contact.timeLine) { conv.contact.timeLine = foundFromAI.timeline; changedFromAI = true; }
-            if (changedFromAI) {
-              await conv.save();
-              console.log('Conversation contact/lead updated from AI reply:', { id: conv.conversationsId, contact: conv.contact });
-            }
-          }
-        } catch (e) {
-          console.error('Failed to extract or save contact/lead info from AI reply:', e);
-        }
-
-        // If we have enough lead info, trigger conversion flow (email + mark converted)
-        try {
-          if (conv && conv.contact) {
-            const c = conv.contact;
-            const hasCoreContact = c.name && c.email && c.phone;
-            if (hasCoreContact && !conv.converted) {
-              await handleConversationUpdate(conv);
-            }
-          }
-        } catch (e) {
-          console.error('Failed to handle conversion/update:', e);
+        // Retrieved company details in AI replies must never populate visitor fields.
+        if (!conv) {
+          console.warn('Lead notification skipped: missing conversation');
+        } else if (!conv.converted) {
+          const missing = ['name', 'email', 'phone'].filter(key => !conv.contact?.[key]);
+          if (missing.length) console.info('Lead notification awaiting fields', missing);
+          else await handleConversationUpdate(conv);
         }
 
         // Convert reply to speech and return
@@ -307,8 +290,7 @@ async function summarizeAndSendEmail(messages, contact, conversationsId) {
 
   // Ensure required fields are present: name + email + phone
   if (!name || !email || !phone) {
-    console.log("Insufficient data to send email.");
-    return;
+    throw new Error('Incomplete contact');
   }
 
   // Build a readable conversation transcript from message objects
@@ -358,19 +340,15 @@ async function summarizeAndSendEmail(messages, contact, conversationsId) {
     conversationsId: conversationsId || 'N/A',
   };
 
-  try {
-    const mailOptions = {
-      from: process.env.EMAIL_USER,
-      to: process.env.NOTIFICATION_EMAIL, // Ensure NOTIFICATION_EMAIL is set in env
-      subject: "New Conversation Summary",
-      text: `Name: ${summary.name}\nEmail: ${summary.email}\nPhone: ${summary.phone}\nProject Goals: ${summary.projectGoals}\nConversation ID: ${summary.conversationsId}\n\nAI Conversation Summary:\n${summary.aiSummary}`
-    };
+  const mailOptions = {
+    from: process.env.EMAIL_USER,
+    to: process.env.NOTIFICATION_EMAIL || process.env.EMAIL_USER,
+    subject: "New Conversation Summary",
+    text: `Name: ${summary.name}\nEmail: ${summary.email}\nPhone: ${summary.phone}\nProject Goals: ${summary.projectGoals}\nConversation ID: ${summary.conversationsId}\n\nAI Conversation Summary:\n${summary.aiSummary}`
+  };
 
-    const info = await emailTransporter.sendMail(mailOptions);
-    console.log("Email sent: ", info.response);
-  } catch (error) {
-    console.error("Error sending email:", error);
-  }
+  const info = await emailTransporter.sendMail(mailOptions);
+  console.log("Email sent: ", info.response);
 }
 
 // Trigger email notification and update conversation when converted
@@ -389,7 +367,9 @@ async function handleConversationUpdate(conv) {
     conv.expiresAt = new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000);
     await conv.save();
   } catch (error) {
-    console.error("Error handling conversation update:", error);
+    console.error('Lead notification failed', {
+      code: error.code, command: error.command, responseCode: error.responseCode
+    });
   }
 }
 

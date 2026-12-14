@@ -61,5 +61,17 @@ Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_U
 
 **Front end:** [TALKING_AVATAR-MAIN](https://github.com/frozzel/TALKING_AVATAR-MAIN) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com)
 
+## Updating Arwin’s knowledge base
+
+Arwin reads the published knowledge from MongoDB at runtime. A fresh clone can use an existing snapshot without local documents.
+
+1. Restore the complete source set from a private backup into the included `knowledge/` folder before updating an existing snapshot. Put UTF-8 `.md` and `.txt` files directly inside it. Subfolders are skipped.
+2. Run `npm run rag:ingest -- --dry-run` to count chunks locally. Check that all intended files are present and the count is between 1 and 500.
+3. Verify that `MONGODB_URI` points to the intended database and `OPENAI_API_KEY` is set. Run `npm run rag:ingest` to send the text to OpenAI for embeddings and publish to MongoDB.
+
+**Each successful ingestion replaces the entire public snapshot** in `avatar_knowledge`. Omitted files disappear from retrieval. Keep a private backup of the originals. Git ignores everything in `knowledge/` except the empty `.gitkeep` placeholder, and Express serves static files only from `public/`. Keep the source folder outside any web root.
+
+Arwin can repeat indexed details in public answers. Remove private contact details and secrets before ingestion. To withdraw information, edit the source and republish the complete set.
+
 ---
 Built by [Dennis Hickox](https://linkedin.com/in/dennis-hickox-1b0a10227) · Cyrus Group Innovations · MIT License

@@ -32,8 +32,10 @@ test('visitor details trigger mail and failed SMTP is retried on next turn', asy
   await turn('visitor@example.org 555-555-0123');
   assert.equal(attempts, 1);
   assert.equal(conv.converted, false);
+  assert.equal(conv.notificationAcceptedAt, undefined);
   await turn('Confirmed');
   assert.equal(conv.converted, true);
+  assert.ok(conv.notificationAcceptedAt instanceof Date);
   await turn('Thanks');
   assert.equal(attempts, 2);
 });

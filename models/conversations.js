@@ -22,6 +22,7 @@ const ConversationSchema = new Schema({
         timeLine: { type: String }
 	},
 	hubspotLeadId: { type: String, default: null },
+	notificationAcceptedAt: Date,
 	converted: { type: Boolean, default: false },
 	expiresAt: { type: Date, default: () => new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) }
 }, { timestamps: true });

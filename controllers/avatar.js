@@ -257,7 +257,11 @@ exports.chatGpt = async (req, res) => {
         // Retrieved company details in AI replies must never populate visitor fields.
         if (!conv) {
           console.warn('Lead notification skipped: missing conversation');
-        } else if (!conv.converted) {
+        } else if (conv.converted) {
+          console.info('Lead notification skipped: already converted', {
+            acceptedAt: conv.notificationAcceptedAt || 'unknown'
+          });
+        } else {
           const missing = ['name', 'email', 'phone'].filter(key => !conv.contact?.[key]);
           if (missing.length) console.info('Lead notification awaiting fields', missing);
           else await handleConversationUpdate(conv);
@@ -348,7 +352,7 @@ async function summarizeAndSendEmail(messages, contact, conversationsId) {
   };
 
   const info = await emailTransporter.sendMail(mailOptions);
-  console.log("Email sent: ", info.response);
+  console.info('Lead notification accepted by SMTP', { messageId: info.messageId });
 }
 
 // Trigger email notification and update conversation when converted
@@ -363,11 +367,12 @@ async function handleConversationUpdate(conv) {
     await summarizeAndSendEmail(conv.messages || [], conv.contact || {}, conv.conversationsId);
 
     // Mark as converted and push expiry out 2 years
+    conv.notificationAcceptedAt = new Date();
     conv.converted = true;
     conv.expiresAt = new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000);
     await conv.save();
   } catch (error) {
-    console.error('Lead notification failed', {
+    console.error(conv.notificationAcceptedAt ? 'SMTP accepted but conversation save failed' : 'Lead notification failed', {
       code: error.code, command: error.command, responseCode: error.responseCode
     });
   }

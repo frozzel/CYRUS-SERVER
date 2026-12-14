@@ -28,12 +28,17 @@ test('visitor details trigger mail and failed SMTP is retried on next turn', asy
   await turn('Jamie Smith');
   assert.equal(conv.contact.name, 'Jamie Smith');
   assert.equal(conv.contact.email, undefined);
+  await turn('visit us at example.org');
+  assert.equal(conv.contact.email, undefined);
   assert.equal(attempts, 0);
-  await turn('visitor@example.org 555-555-0123');
+  await turn('my phone number is 555-555-0123 and my email address is Visitor at example.org');
+  assert.equal(conv.contact.email, 'visitor@example.org');
   assert.equal(attempts, 1);
   assert.equal(conv.converted, false);
   assert.equal(conv.notificationAcceptedAt, undefined);
+  conv.contact.email = undefined; // simulate the previously deployed parser
   await turn('Confirmed');
+  assert.equal(conv.contact.email, 'visitor@example.org');
   assert.equal(conv.converted, true);
   assert.ok(conv.notificationAcceptedAt instanceof Date);
   await turn('Thanks');

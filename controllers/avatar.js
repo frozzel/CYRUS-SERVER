@@ -20,8 +20,10 @@ const extractContactFromText = (text) => {
 
   // handle common spoken formats like "name at domain dot com"
   if (!emailMatch) {
-    const spokenEmail = text.match(/([A-Za-z0-9._%+-]+)\s+(?:at|@)\s+([A-Za-z0-9.-]+)\s+(?:dot|\.)\s+([A-Za-z]{2,})/i);
-    if (spokenEmail) {
+    const spokenEmail = text.match(/([A-Za-z0-9._%+-]+)(?:\s+at\s+|\s*@\s*)([A-Za-z0-9.-]+)(?:\s+dot\s+|\s*\.\s*)([A-Za-z]{2,})\b/i);
+    // Avoid interpreting "visit us at example.org" as a visitor address.
+    const prefix = spokenEmail && text.slice(0, spokenEmail.index).trim();
+    if (spokenEmail && (!prefix || /\be-?mail\b/i.test(prefix) || /@|\sdot\s/i.test(spokenEmail[0]))) {
       const local = spokenEmail[1];
       const domain = `${spokenEmail[2]}.${spokenEmail[3]}`;
       emailMatch = [`${local}@${domain}`];
@@ -49,8 +51,6 @@ const extractContactFromText = (text) => {
   const nameMatch = text.match(/(?:my name is|i\'m|i am|this is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})/i);
   if (nameMatch) out.name = nameMatch[1].trim();
 
-  // debug log to help diagnose extraction issues
-  console.log('extractContactFromText:', { emailMatch: emailMatch && emailMatch[0] });
 
   // project goals: look for common phrases
   const goalsMatch = text.match(/(?:project goals|project is|we (?:want|need|'re looking to|are looking to)|looking to|we'd like to)\s+([^\.\n\,]{10,200})/i);
@@ -116,7 +116,6 @@ const chatGPTApiUrl = 'https://api.openai.com/v1/chat/completions';
 
 
 exports.chatGpt = async (req, res) => {
-    console.log('ChatGPT Request:', req.body.text);
     // try {
         const userMessage  = req.body.text;
         if (typeof userMessage !== 'string' || !userMessage.trim()) {
@@ -152,16 +151,22 @@ exports.chatGpt = async (req, res) => {
             let changed = false;
             conv.contact = conv.contact || {};
             if (found.name && !conv.contact.name) { conv.contact.name = found.name; changed = true; }
+            if (!found.email && !conv.contact.email) {
+              // Recover previously missed explicit email statements from the visitor only.
+              for (const message of [...conv.messages].reverse()) {
+                if (message.role !== 'user' || !/\bmy email(?: address)? is\b/i.test(message.text)) continue;
+                found.email = extractContactFromText(message.text.split(/\bmy email(?: address)? is\b/i).pop()).email;
+                break;
+              }
+            }
             if (found.email && !conv.contact.email) { conv.contact.email = found.email; changed = true; }
             if (found.phone && !conv.contact.phone) { conv.contact.phone = found.phone; changed = true; }
             // additional lead fields stored under contact to match schema
             if (found.projectGoals && !conv.contact.projectGoals) { conv.contact.projectGoals = found.projectGoals; changed = true; }
             if (found.budget && !conv.contact.budget) { conv.contact.budget = found.budget; changed = true; }
             if (found.timeline && !conv.contact.timeLine) { conv.contact.timeLine = found.timeline; changed = true; }
-            console.log('Extracted fields from user message:', found);
             if (changed) {
               await conv.save();
-              console.log('Conversation contact/lead updated:', { id: conv.conversationsId, contact: conv.contact });
             }
           }
         } catch (e) {
@@ -243,7 +248,6 @@ exports.chatGpt = async (req, res) => {
         }
 
         const reply = response.data.choices[0].message.content;
-        console.log('ChatGPT Reply:', reply);
 
         // Append AI reply to conversation if found
         try {

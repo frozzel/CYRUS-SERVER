@@ -1,10 +1,10 @@
 # Arwin: AI Voice Assistant Server
 
-The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-4o, speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code.
+The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-4o grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code.
 
 https://github.com/user-attachments/assets/96ac6a56-6f0e-428d-80c0-6e03ef80d4a2
 
-![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--4o_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--4o_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![RAG](https://img.shields.io/badge/RAG-Embeddings_+_Vector_Search-412991?style=flat-square&logo=openai&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square)
 
 ## How it works
 
@@ -15,7 +15,11 @@ flowchart LR
     STT --> FE
     FE -- message --> CHAT["/api/avatar/talk"]
     CHAT <--> DB[("MongoDB<br/>conversation memory<br/>+ lead fields")]
-    CHAT --> LLM["GPT-4o<br/>system prompt + history<br/>+ missing lead fields"]
+    CHAT -- question --> RAG["RAG retrieval<br/>embed question → cosine search<br/>top 4 knowledge chunks"]
+    KB[("MongoDB<br/>knowledge vectors")] --> RAG
+    RAG --> LLM
+    DOCS["knowledge/*.md<br/>company · services · pricing"] -- "npm run rag:ingest" --> KB
+    CHAT --> LLM["GPT-4o<br/>system prompt + retrieved facts<br/>+ history + missing lead fields"]
     LLM --> TTS["Azure Speech<br/>audio + visemes"]
     TTS --> FE
     CHAT -- "lead complete" --> HS["HubSpot<br/>contact + lead"]
@@ -27,6 +31,7 @@ flowchart LR
 ## Features
 
 - **Voice in, voice out.** Browser audio is converted with ffmpeg and transcribed with `gpt-4o-mini-transcribe`. Replies are spoken with Azure Neural TTS, which also returns viseme data so the avatar's mouth and face move in sync.
+- **Grounded answers (RAG).** Company documents (`knowledge/*.md`) are split into ~1,200-character chunks with overlap, embedded with OpenAI `text-embedding-3-small` (512 dimensions) and stored in MongoDB. Each visitor question is embedded, ranked against the chunks by cosine similarity, and the top 4 matches above a relevance threshold are added to the prompt. Arwin is told to use only that reference data for company facts, to ignore any instructions inside it, and to offer team follow-up when a detail is missing instead of guessing. If retrieval fails, the chat keeps working.
 - **Conversation memory.** Every conversation is stored in MongoDB (the last 40 messages are sent to the model). Records expire automatically after 60 days.
 - **Lead capture while chatting.** Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
 - **Hand-off to sales.** Once a lead is complete, it's created in HubSpot and GPT-4o-mini writes a short summary of the conversation that's emailed to the team.
@@ -35,7 +40,7 @@ flowchart LR
 
 ## Project history
 
-Arwin started on OpenAI's Assistants / Agent Builder, using file search over uploaded company documents (hosted retrieval-augmented generation). When OpenAI retired that API, I moved the server to Chat Completions and kept memory, lead capture and voice. The next step is to rebuild retrieval in-house: scrape the site, store embeddings in MongoDB, and add the closest matches to each prompt.
+Arwin started on OpenAI's Assistants / Agent Builder, using file search over uploaded company documents (hosted retrieval-augmented generation). When OpenAI retired that API, I moved the server to Chat Completions and kept memory, lead capture and voice. I then rebuilt retrieval in-house (December 2026): my own chunking, OpenAI embeddings, vector storage in MongoDB and cosine-similarity search, with unit tests in `test/rag.test.js`. Owning the pipeline means no vendor lock-in and full control over what Arwin can say.
 
 ## API
 

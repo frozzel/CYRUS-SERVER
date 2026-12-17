@@ -1,0 +1,141 @@
+[
+  {
+    "itemId": "fish-tacos",
+    "name": "Blackened Fish Tacos",
+    "category": "Entrees",
+    "description": "Two blackened mahi tacos with cabbage slaw, pico and lime crema on corn tortillas.",
+    "price": 1495,
+    "allergens": ["fish", "dairy"],
+    "modifierGroups": [
+      { "groupId": "side", "name": "Side", "required": true, "max": 1, "options": [
+        { "optionId": "fries", "name": "Fries" },
+        { "optionId": "side-salad", "name": "Side salad" },
+        { "optionId": "black-beans", "name": "Black beans" }
+      ]},
+      { "groupId": "changes", "name": "Changes", "max": 3, "options": [
+        { "optionId": "no-crema", "name": "No crema" },
+        { "optionId": "no-pico", "name": "No pico" },
+        { "optionId": "add-guac", "name": "Add guacamole", "priceDelta": 200 }
+      ]}
+    ]
+  },
+  {
+    "itemId": "harbor-burger",
+    "name": "Harbor Burger",
+    "category": "Entrees",
+    "description": "Half-pound beef patty, cheddar, lettuce, tomato, onion and house sauce on a brioche bun.",
+    "price": 1595,
+    "allergens": ["dairy", "gluten", "egg", "soy"],
+    "modifierGroups": [
+      { "groupId": "temp", "name": "Temperature", "required": true, "max": 1, "options": [
+        { "optionId": "medium-rare", "name": "Medium rare" },
+        { "optionId": "medium", "name": "Medium" },
+        { "optionId": "medium-well", "name": "Medium well" },
+        { "optionId": "well-done", "name": "Well done" }
+      ]},
+      { "groupId": "side", "name": "Side", "required": true, "max": 1, "options": [
+        { "optionId": "fries", "name": "Fries" },
+        { "optionId": "side-salad", "name": "Side salad" },
+        { "optionId": "onion-rings", "name": "Onion rings", "priceDelta": 150 }
+      ]},
+      { "groupId": "changes", "name": "Changes", "max": 4, "options": [
+        { "optionId": "no-onion", "name": "No onion" },
+        { "optionId": "no-cheese", "name": "No cheese" },
+        { "optionId": "add-bacon", "name": "Add bacon", "priceDelta": 250 },
+        { "optionId": "gluten-free-bun", "name": "Gluten-free bun", "priceDelta": 200 }
+      ]}
+    ]
+  },
+  {
+    "itemId": "chicken-sandwich",
+    "name": "Crispy Chicken Sandwich",
+    "category": "Entrees",
+    "description": "Buttermilk fried chicken, pickles and honey hot sauce on a brioche bun.",
+    "price": 1450,
+    "allergens": ["dairy", "gluten", "egg"],
+    "modifierGroups": [
+      { "groupId": "side", "name": "Side", "required": true, "max": 1, "options": [
+        { "optionId": "fries", "name": "Fries" },
+        { "optionId": "side-salad", "name": "Side salad" },
+        { "optionId": "onion-rings", "name": "Onion rings", "priceDelta": 150 }
+      ]},
+      { "groupId": "changes", "name": "Changes", "max": 2, "options": [
+        { "optionId": "no-pickles", "name": "No pickles" },
+        { "optionId": "sauce-on-side", "name": "Sauce on the side" }
+      ]}
+    ]
+  },
+  {
+    "itemId": "harbor-salad",
+    "name": "Harbor Salad",
+    "category": "Entrees",
+    "description": "Mixed greens, cucumber, tomato, red onion and sunflower seeds with lemon vinaigrette.",
+    "price": 1100,
+    "allergens": [],
+    "modifierGroups": [
+      { "groupId": "protein", "name": "Add protein", "max": 1, "options": [
+        { "optionId": "grilled-chicken", "name": "Grilled chicken", "priceDelta": 500 },
+        { "optionId": "grilled-salmon", "name": "Grilled salmon", "priceDelta": 700 }
+      ]}
+    ]
+  },
+  {
+    "itemId": "wings",
+    "name": "Wings (8)",
+    "category": "Starters",
+    "description": "Eight bone-in wings with celery and ranch.",
+    "price": 1295,
+    "allergens": ["dairy", "egg"],
+    "modifierGroups": [
+      { "groupId": "sauce", "name": "Sauce", "required": true, "max": 1, "options": [
+        { "optionId": "buffalo", "name": "Buffalo" },
+        { "optionId": "honey-hot", "name": "Honey hot" },
+        { "optionId": "lemon-pepper", "name": "Lemon pepper dry rub" }
+      ]},
+      { "groupId": "dip", "name": "Dip", "max": 1, "options": [
+        { "optionId": "ranch", "name": "Ranch" },
+        { "optionId": "blue-cheese", "name": "Blue cheese" }
+      ]}
+    ]
+  },
+  {
+    "itemId": "chips-queso",
+    "name": "Chips and Queso",
+    "category": "Starters",
+    "description": "Warm white queso with house tortilla chips.",
+    "price": 895,
+    "allergens": ["dairy"],
+    "modifierGroups": []
+  },
+  {
+    "itemId": "side-fries",
+    "name": "Side of Fries",
+    "category": "Sides",
+    "price": 450,
+    "allergens": [],
+    "modifierGroups": []
+  },
+  {
+    "itemId": "key-lime-pie",
+    "name": "Key Lime Pie",
+    "category": "Desserts",
+    "price": 795,
+    "allergens": ["dairy", "gluten", "egg"],
+    "modifierGroups": []
+  },
+  {
+    "itemId": "soda",
+    "name": "Fountain Soda",
+    "category": "Drinks",
+    "price": 325,
+    "allergens": [],
+    "modifierGroups": [
+      { "groupId": "flavor", "name": "Flavor", "required": true, "max": 1, "options": [
+        { "optionId": "cola", "name": "Cola" },
+        { "optionId": "diet-cola", "name": "Diet cola" },
+        { "optionId": "lemon-lime", "name": "Lemon-lime" },
+        { "optionId": "sweet-tea", "name": "Sweet tea" }
+      ]}
+    ]
+  }
+]

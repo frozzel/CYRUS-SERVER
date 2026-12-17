@@ -4,11 +4,12 @@
   "description": "server for cyrus group avatar ai",
   "main": "server.js",
   "scripts": {
-    "test": "test",
+    "test": "node --test test/*.test.js",
     "start": "node server.js",
     "dev": "nodemon server.js",
     "mcp": "node mcp/hubspot-mcp.js",
-    "rag:ingest": "node scripts/ingest.js"
+    "rag:ingest": "node scripts/ingest.js",
+    "menu:seed": "node scripts/seedMenu.js"
   },
   "keywords": [
     "ai",

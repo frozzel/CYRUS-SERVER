@@ -53,8 +53,13 @@ test('tools return errors to the model instead of throwing', () => {
   assert.equal(out.result.ok, true);
   state = out.state;
   out = runTool('confirm_order', { guestConfirmed: true }, state, menu);
-  assert.match(out.result.error, /name and phone/);
+  assert.match(out.result.error, /name, phone, email/);
   state = runTool('set_customer', { name: 'Dennis', phone: '(404) 555-0123' }, state, menu).state;
+  out = runTool('confirm_order', { guestConfirmed: true }, state, menu);
+  assert.match(out.result.error, /email/);
+  assert.equal(runTool('set_customer', { email: 'not an email' }, state, menu).result.ok, false);
+  state = runTool('set_customer', { email: 'Dennis@Example.com' }, state, menu).state;
+  assert.equal(state.customer.email, 'dennis@example.com');
   out = runTool('confirm_order', { guestConfirmed: true }, state, menu);
   assert.equal(out.result.confirmed, true);
   assert.equal(out.state.status, 'confirmed');
@@ -64,4 +69,25 @@ test('tools return errors to the model instead of throwing', () => {
 test('normalizes US phone numbers', () => {
   assert.equal(normalizePhone('+1 (404) 555-0123'), '4045550123');
   assert.equal(normalizePhone('555-0123'), null);
+});
+
+test('paid add-ons are charged and cannot be slipped in as notes', () => {
+  // Salad $11.00 + salmon $7.00
+  const { cart: c } = cart.addItem(cart.emptyCart(), menu, { itemId: 'harbor-salad', modifiers: [{ groupId: 'protein', optionIds: ['grilled-salmon'] }] });
+  assert.equal(cart.totals(c, 0).subtotal, 1800);
+  const line = cart.summarize(c, 0).lines[0];
+  assert.equal(line.basePrice, 1100);
+  assert.deepEqual(line.addOns, [{ name: 'Grilled salmon', price: 700 }]);
+  // "add salmon" as a note is refused with the modifier to use instead
+  assert.throws(() => cart.addItem(cart.emptyCart(), menu, { itemId: 'harbor-salad', notes: 'add salmon' }), /grilled-salmon/);
+  const plain = cart.addItem(cart.emptyCart(), menu, { itemId: 'harbor-salad' }).cart;
+  assert.throws(() => cart.updateItem(plain, menu, { lineId: 1, notes: 'with salmon please' }), /paid add-on/);
+  // Upsell after the fact via update_item is charged
+  const up = cart.updateItem(plain, menu, { lineId: 1, modifiers: [{ groupId: 'protein', optionIds: ['grilled-salmon'] }] }).cart;
+  assert.equal(cart.totals(up, 0).subtotal, 1800);
+  // Paid add-on from another item cannot ride along as a note
+  assert.throws(() => cart.addItem(cart.emptyCart(), menu, { itemId: 'fish-tacos', modifiers: [{ groupId: 'side', optionIds: ['fries'] }], notes: 'add bacon' }), /not offered/);
+  // Free notes and "no ..." still work
+  assert.doesNotThrow(() => cart.addItem(cart.emptyCart(), menu, { itemId: 'harbor-burger', modifiers: [{ groupId: 'temp', optionIds: ['medium'] }, { groupId: 'side', optionIds: ['fries'] }], notes: 'no onion, extra pickles' }));
+  assert.doesNotThrow(() => cart.addItem(cart.emptyCart(), menu, { itemId: 'harbor-salad', notes: 'no chicken, dressing on the side' }));
 });

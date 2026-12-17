@@ -40,6 +40,35 @@ function resolveModifiers(item, selections = []) {
   return chosen;
 }
 
+// Paid add-ons (priceDelta > 0) must be chosen as modifiers so they are charged.
+// A kitchen note like "add salmon" would slip them in for free, so refuse it.
+const NOTE_SKIP = new Set(['add', 'extra', 'grilled', 'side', 'with']);
+function addOnKey(name) {
+  return String(name).toLowerCase().split(/\s+/).filter(w => !NOTE_SKIP.has(w)).join(' ').trim();
+}
+function checkNotes(item, menu, notes) {
+  const text = ' ' + String(notes || '').toLowerCase().replace(/[^a-z0-9 -]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  if (!text.trim()) return;
+  for (const m of [item, ...menu.filter(x => x !== item)]) {
+    for (const g of m.modifierGroups || []) {
+      for (const o of g.options || []) {
+        if (!(o.priceDelta > 0)) continue;
+        const key = addOnKey(o.name);
+        if (!key) continue;
+        const at = text.indexOf(' ' + key);
+        if (at === -1) continue;
+        const before = text.slice(0, at).trim().split(' ').pop();
+        if (before === 'no' || before === 'without') continue;
+        const price = (o.priceDelta / 100).toFixed(2);
+        if (m === item) {
+          throw new CartError(`${o.name} is a paid add-on (+$${price}). Add it with modifiers { groupId: "${g.groupId}", optionIds: ["${o.optionId}"] }, not as a note.`);
+        }
+        throw new CartError(`${o.name} is not offered on ${item.name}, and paid add-ons cannot go in a note. Tell the guest it is not available on this item.`);
+      }
+    }
+  }
+}
+
 function checkQty(qty) {
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) {
     throw new CartError(`Quantity must be a whole number from 1 to ${MAX_QTY}.`);
@@ -54,6 +83,7 @@ function linePrice(line) {
 function addItem(cart, menu, { itemId, qty = 1, modifiers = [], notes = '' }) {
   checkQty(qty);
   const item = findItem(menu, itemId);
+  checkNotes(item, menu, notes);
   const line = {
     lineId: cart.nextLineId,
     itemId: item.itemId,
@@ -73,6 +103,7 @@ function updateItem(cart, menu, { lineId, qty, modifiers, notes }) {
   const line = { ...existing };
   if (qty !== undefined) { checkQty(qty); line.qty = qty; }
   if (modifiers !== undefined) line.modifiers = resolveModifiers(item, modifiers);
+  if (notes !== undefined) { checkNotes(item, menu, notes); }
   if (notes !== undefined) line.notes = String(notes || '').slice(0, 140);
   return { cart: { ...cart, lines: cart.lines.map(l => (l.lineId === lineId ? line : l)) }, line };
 }
@@ -95,6 +126,9 @@ function summarize(cart, taxRate = TAX_RATE) {
       qty: l.qty,
       name: l.name,
       modifiers: l.modifiers.map(m => m.name),
+      // For the on-screen ticket: base price each, and every paid add-on with its price.
+      basePrice: l.unitPrice * l.qty,
+      addOns: l.modifiers.filter(m => m.priceDelta).map(m => ({ name: m.name, price: m.priceDelta * l.qty })),
       notes: l.notes || undefined,
       lineTotal: linePrice(l)
     })),

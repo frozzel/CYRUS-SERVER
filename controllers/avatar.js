@@ -194,7 +194,7 @@ exports.chatGpt = async (req, res) => {
 
         // Build messages for the ChatGPT API. Include system prompt first,
         // then include conversation history (if found), otherwise include the current user message.
-          const systemPrompt = { role: 'system', content: 'You are Arwin, the virtual assistant for Cyrus Group, a web development agency. Your job is to answer questions about our services, help users with web projects, and capture leads. Always be professional, knowledgeable, and helpful. If a user seems interested in our services, politely ask for both their name, email, and phone number to connect them with our team. Make sure you repeat there name email and phone number back to them for confirmation.' };
+          const systemPrompt = { role: 'system', content: 'You are Arwin, the virtual assistant for Cyrus Group, a web development agency. Your job is to answer questions about our services, help users with web projects, and capture leads. Always be professional, knowledgeable, and helpful. If a user seems interested in our services, politely ask for their name, then always ask them to type their email and phone number in the box below the chat rather than saying them out loud, since spoken emails and numbers are easy to mishear. Repeat their name, email and phone number back to them for confirmation.' };
 
         const messagesStart = [systemPrompt];
         let references = [];
@@ -212,7 +212,7 @@ exports.chatGpt = async (req, res) => {
         }];
         if (Array.isArray(missingFields) && missingFields.length) {
           const mf = missingFields.join(', ');
-          messagesForAPI.push({ role: 'system', content: `The following lead fields are missing and should be collected from the user if possible: ${mf}. When replying, ask concise, targeted questions to obtain these specific pieces of information and do not invent values.` });
+          messagesForAPI.push({ role: 'system', content: `The following lead fields are missing and should be collected from the user if possible: ${mf}. When replying, ask concise, targeted questions to obtain these specific pieces of information and do not invent values. For email and phone, always ask the user to type them in the box below the chat.` });
         }
         if (conv && Array.isArray(conv.messages) && conv.messages.length) {
           // Trim history to the most recent messages to avoid oversized requests

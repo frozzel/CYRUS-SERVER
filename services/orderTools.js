@@ -70,10 +70,10 @@ const tools = [
     type: 'function',
     function: {
       name: 'set_customer',
-      description: 'Save the pickup name and phone number the guest gave.',
+      description: 'Save the pickup name, phone number and email the guest gave.',
       parameters: {
         type: 'object',
-        properties: { name: { type: 'string' }, phone: { type: 'string' } },
+        properties: { name: { type: 'string' }, phone: { type: 'string' }, email: { type: 'string' } },
         additionalProperties: false
       }
     }
@@ -88,13 +88,18 @@ const tools = [
   }
 ];
 
+function normalizeEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(e) ? e : null;
+}
+
 function normalizePhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   return ten.length === 10 ? ten : null;
 }
 
-// state: { cart, customer: { name, phone }, status: 'open' | 'confirmed' }
+// state: { cart, customer: { name, phone, email }, status: 'open' | 'confirmed' }
 // Returns { state, result } where result is sent back to the model as JSON.
 function runTool(name, args, state, menu, { taxRate } = {}) {
   try {
@@ -124,13 +129,18 @@ function runTool(name, args, state, menu, { taxRate } = {}) {
           if (!phone) throw new cart.CartError('That phone number does not look like a 10-digit US number. Ask the guest to repeat or type it.');
           customer.phone = phone;
         }
+        if (args.email !== undefined) {
+          const email = normalizeEmail(args.email);
+          if (!email) throw new cart.CartError('That email does not look right. Ask the guest to type it in the box below.');
+          customer.email = email;
+        }
         return { state: { ...state, customer }, result: { ok: true, customer } };
       }
       case 'confirm_order': {
         if (!args.guestConfirmed) throw new cart.CartError('Read the order and total back and get a clear yes first.');
         if (!state.cart.lines.length) throw new cart.CartError('The order is empty.');
-        const missing = ['name', 'phone'].filter(k => !state.customer?.[k]);
-        if (missing.length) throw new cart.CartError(`Need the guest's ${missing.join(' and ')} for pickup before sending.`);
+        const missing = ['name', 'phone', 'email'].filter(k => !state.customer?.[k]);
+        if (missing.length) throw new cart.CartError(`Need the guest's ${missing.join(', ')} before sending. Ask them to type the phone number and email in the box below.`);
         return { state: { ...state, status: 'confirmed' }, result: { ok: true, confirmed: true, order: cart.summarize(state.cart, taxRate) } };
       }
       default:
@@ -146,4 +156,4 @@ function newOrderState() {
   return { cart: cart.emptyCart(), customer: {}, status: 'open' };
 }
 
-module.exports = { tools, runTool, newOrderState, normalizePhone };
+module.exports = { tools, runTool, newOrderState, normalizePhone, normalizeEmail };

@@ -274,7 +274,8 @@ exports.chatGpt = async (req, res) => {
         // Convert reply to speech and return
         try {
           const ttsResult = await textToSpeech(reply, req.body.voice);
-          return res.json(ttsResult);
+          // reply text is included so the site can show it under the avatar
+          return res.json({ ...ttsResult, reply });
         } catch (err) {
           return res.json({ error: 'TTS conversion failed', details: err.message });
         }

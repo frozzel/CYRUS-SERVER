@@ -1,6 +1,8 @@
 # Arwin: AI Voice Assistant Server
 
-The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-4o grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code.
+The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-4o grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code, and a separate **restaurant ordering demo** where Arwin takes takeout orders for a made-up tavern.
+
+**Try it:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) (Cyrus Group assistant) · [cyrusgroupinnovations.com/demo](https://cyrusgroupinnovations.com/demo) (restaurant ordering demo)
 
 https://github.com/user-attachments/assets/96ac6a56-6f0e-428d-80c0-6e03ef80d4a2
 
@@ -33,10 +35,22 @@ flowchart LR
 - **Voice in, voice out.** Browser audio is converted with ffmpeg and transcribed with `gpt-4o-mini-transcribe`. Replies are spoken with Azure Neural TTS, which also returns viseme data so the avatar's mouth and face move in sync.
 - **Grounded answers (RAG).** Company documents (`knowledge/*.md`) are split into ~1,200-character chunks with overlap, embedded with OpenAI `text-embedding-3-small` (512 dimensions) and stored in MongoDB. Each visitor question is embedded, ranked against the chunks by cosine similarity, and the top 4 matches above a relevance threshold are added to the prompt. Arwin is told to use only that reference data for company facts, to ignore any instructions inside it, and to offer team follow-up when a detail is missing instead of guessing. If retrieval fails, the chat keeps working.
 - **Conversation memory.** Every conversation is stored in MongoDB (the last 40 messages are sent to the model). Records expire automatically after 60 days.
-- **Lead capture while chatting.** Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
+- **Lead capture while chatting.** Arwin asks visitors to type their email and phone in the chat box (spoken ones are easy to mishear) and reads them back. Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
 - **Hand-off to sales.** Once a lead is complete, it's created in HubSpot and GPT-4o-mini writes a short summary of the conversation that's emailed to the team.
 - **MCP server.** `/mcp` exposes HubSpot as Model Context Protocol tools (`search_contact`, `create_lead`, `create_ticket`), so any MCP-capable agent can look up contacts, create leads and open tickets.
 - **Housekeeping.** A nightly cron job clears out old generated audio files.
+
+## Restaurant ordering demo (`/api/demo`)
+
+A second agent, kept fully separate from the production assistant (its own route, MongoDB collections and prompt; no HubSpot leads or emails), that turns Arwin into a takeout host for **Harbor Street Tavern**, a made-up restaurant.
+
+- **Tool calling, not free text.** GPT-4o edits the order only through functions (`add_item`, `update_item`, `remove_item`, `get_order`, `set_customer`, `confirm_order`). Every call is checked against the menu in plain JavaScript (`services/cart.js`), so the model can't invent items, skip required choices (a burger temperature, a side) or set prices.
+- **Money in integer cents.** Base prices, paid add-ons (for example +$7.00 salmon on a salad), quantity and 7% tax are computed by the cart, never by the model. Paid add-ons can't be slipped in as free kitchen notes; the server refuses and tells the model which option to use.
+- **Upsell and read-back.** Arwin offers one fitting upsell with its price, reads the full order and total back, collects a typed name, phone and email, and only sends the order to the kitchen after a clear yes.
+- **Allergy guardrails.** Allergy answers come only from the menu's allergen data; anything not listed gets "can't guarantee, please call."
+- **Live ticket and kitchen view.** The front end shows an itemized order ticket that updates each turn; `GET /api/demo/orders` lists confirmed orders.
+- **Menu.** Loaded from MongoDB (`npm run menu:seed`), falling back to `data/harbor-menu.json`. Demo conversations expire after 7 days.
+- **Tests.** Cart rules, the tool loop and add-on pricing are unit tested with `node:test` (`npm test`).
 
 ## Project history
 
@@ -51,6 +65,11 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | POST | `/api/avatar/speech-to-text` | Upload audio, get a transcript |
 | POST | `/api/hubspot/search-contact` · `/create-lead` · `/create-ticket` | HubSpot actions |
 | GET/POST | `/mcp` | MCP endpoint for AI agents |
+| POST | `/api/demo/talk` | Ordering demo: chat turn with tool calls, reply, speech, visemes and the current order |
+| POST | `/api/demo/talk2` | Ordering demo greeting |
+| GET | `/api/demo/menu` | Demo menu with prices and options |
+| GET | `/api/demo/order/:conversationsId` | Current order for a demo conversation |
+| GET | `/api/demo/orders` | Confirmed demo orders (kitchen view) |
 
 ## Run it locally
 

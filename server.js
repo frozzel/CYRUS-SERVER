@@ -24,6 +24,7 @@ app.use(
     methods: ["GET", "POST", "OPTIONS"],
   })
 );
+fs.mkdirSync(path.join(__dirname, "public"), { recursive: true }); // not in git; create on fresh deploy
 app.use(express.static(path.join(__dirname, "public"))); // <-- must exist
 
 /////////////////////////// import routes ///////////////////////////

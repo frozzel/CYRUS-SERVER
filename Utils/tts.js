@@ -3,6 +3,14 @@ require('dotenv').config()
 const sdk = require('microsoft-cognitiveservices-speech-sdk');
 const blendShapeNames = require('./blendshapeNames');
 const _ = require('lodash');
+const fs = require('fs');
+const path = require('path');
+
+// Speech files are written here and served by express.static in server.js.
+// The folder is not in git (it only ever holds generated mp3s), so make sure
+// it exists after a fresh deploy. Absolute path so it doesn't depend on cwd.
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 
 let SSML = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="en-US">
 <voice name="en-US-JennyNeural">
@@ -38,7 +46,8 @@ const textToSpeech = async (text, voice)=> {
         
         // if (filename) {
         let randomString = Math.random().toString(36).slice(2, 7);
-        let filename = `./public/speech-${randomString}.mp3`;
+        fs.mkdirSync(PUBLIC_DIR, { recursive: true }); // in case it was removed while running
+        let filename = path.join(PUBLIC_DIR, `speech-${randomString}.mp3`);
         audioConfig = sdk.AudioConfig.fromAudioFileOutput(filename);
         // }
 

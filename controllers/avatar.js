@@ -10,6 +10,7 @@ const ffmpeg = require("fluent-ffmpeg");
 const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
 ffmpeg.setFfmpegPath(ffmpegPath);
 const nodemailer = require("nodemailer");
+const { CHAT_MODEL, SUMMARY_MODEL, TRANSCRIBE_MODEL, REASONING_EFFORT } = require('../config/models');
 
 // Simple contact & lead extractor: name, email, phone, projectGoals, budget, timeline
 const extractContactFromText = (text) => {
@@ -232,7 +233,8 @@ exports.chatGpt = async (req, res) => {
           response = await axios.post(
             chatGPTApiUrl,
             {
-              model: 'gpt-4o',
+              model: CHAT_MODEL,
+              reasoning_effort: REASONING_EFFORT,
               messages: messagesForAPI,
             },
             {
@@ -326,7 +328,7 @@ async function summarizeAndSendEmail(messages, contact, conversationsId) {
 
     const summaryResponse = await axios.post(
       chatGPTApiUrl,
-      { model: 'gpt-4o-mini', messages: summaryMessages },
+      { model: SUMMARY_MODEL, reasoning_effort: REASONING_EFFORT, messages: summaryMessages },
       {
         headers: {
           'Content-Type': 'application/json',
@@ -439,7 +441,7 @@ exports.speechToText = [
       // Send the converted file to Whisper
       const response = await openai.audio.transcriptions.create({
         file: fs.createReadStream(wavPath),
-        model: "gpt-4o-mini-transcribe", // or "whisper-1"
+        model: TRANSCRIBE_MODEL,
       });
 
       // Cleanup temp files

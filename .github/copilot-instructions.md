@@ -20,7 +20,7 @@ Frontend Avatar → /api/avatar/talk → ChatGPT + Azure TTS → Audio + Facial 
 ### 2. AI Conversation Flow
 ```javascript
 // Located in controllers/avatar.js - chatGpt function
-userMessage → GPT-4o with Arwin system prompt → textToSpeech(reply) → {blendData, filename}
+userMessage → GPT-6 Luna (config/models.js) with Arwin system prompt → textToSpeech(reply) → {blendData, filename}
 ```
 
 **System Identity**: Arwin is Cyrus Group's virtual assistant - maintain professional, knowledgeable tone focused on web development services and lead capture.
@@ -56,7 +56,7 @@ PORT=8080                       # Server port
 ## Service Integration Points
 
 ### OpenAI Integration
-- **Models**: GPT-4o for chat, gpt-4o-mini-transcribe for STT  
+- **Models**: set in `config/models.js` (gpt-6-luna with reasoning_effort "none" for chat and tools; gpt-transcribe for STT). GPT-4o/4.1 are retired from the API on Jan 14, 2027  
 - **Response Format**: Always call `textToSpeech(reply, voice)` after GPT response
 - **Error Handling**: Return `{error: string, details: string}` format for client
 

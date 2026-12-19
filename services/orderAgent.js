@@ -1,6 +1,7 @@
 // One ordering turn: call GPT-4o with the order tools, run any tool calls,
 // feed results back, and repeat until the model replies with text.
 
+const { CHAT_MODEL, REASONING_EFFORT } = require('../config/models');
 const OpenAI = require('openai');
 const { tools, runTool } = require('./orderTools');
 
@@ -24,7 +25,7 @@ function menuForPrompt(menu) {
 // messages: OpenAI-format history (system prompt + references + chat history).
 // state: order state from newOrderState() or the saved conversation.
 // client: optional OpenAI client (inject a fake in tests).
-async function runOrderTurn({ messages, state, menu, client, model = 'gpt-4o', taxRate }) {
+async function runOrderTurn({ messages, state, menu, client, model = CHAT_MODEL, reasoningEffort = REASONING_EFFORT, taxRate }) {
   const openai = client || new OpenAI({ timeout: 20000, maxRetries: 1 });
   const convo = [
     ...messages,
@@ -35,7 +36,7 @@ async function runOrderTurn({ messages, state, menu, client, model = 'gpt-4o', t
   const toolLog = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const completion = await openai.chat.completions.create({ model, messages: convo, tools, tool_choice: 'auto' });
+    const completion = await openai.chat.completions.create({ model, reasoning_effort: reasoningEffort, messages: convo, tools, tool_choice: 'auto' });
     const msg = completion.choices[0].message;
     if (!msg.tool_calls || !msg.tool_calls.length) {
       return { reply: msg.content || '', state: current, toolLog };

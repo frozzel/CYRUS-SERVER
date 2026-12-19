@@ -19,7 +19,8 @@ app.use(
       process.env.CORS_ALLOWED_ORIGINS,  // your front‑end host
       "http://localhost:3000",   // any alternates
       process.env.CORS_ALLOWED_ORIGINS2,
-      process.env.CORS_ALLOWED_ORIGINS3
+      process.env.CORS_ALLOWED_ORIGINS3,
+      process.env.CORS_ALLOWED_ORIGINS_VR || "https://sea-turtle-app-z2bd9.ondigitalocean.app" // Meta-Verse VR demo
     ],
     methods: ["GET", "POST", "OPTIONS"],
   })
@@ -37,6 +38,8 @@ const demoRouter = require('./routes/demo.js'); // restaurant ordering demo
 app.use('/api/avatar', avatarRouter);
 app.use('/api/hubspot', hubspotRouter);
 app.use('/api/demo', demoRouter); // separate from /api/avatar (own collection, no leads)
+const vrChatRouter = require('./routes/vrChat.js'); // Meta-Verse VR demo chat (moved from uni-server)
+app.use('/api/chatgpt', vrChatRouter);
 // MCP endpoint — open CORS so any agent builder can connect
 app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpRouter);
 

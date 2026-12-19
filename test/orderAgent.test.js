@@ -31,6 +31,9 @@ test('runs tool calls, feeds results back, and returns the reply and new cart', 
   const toolMsgs = client.seen[1].messages.filter(m => m.role === 'tool');
   assert.equal(toolMsgs.length, 2);
   assert.ok(client.seen[0].tools.some(t => t.function.name === 'confirm_order'));
+  // gpt-6-luna only allows tools on Chat Completions with reasoning_effort "none".
+  assert.equal(client.seen[0].model, 'gpt-6-luna');
+  assert.equal(client.seen[0].reasoning_effort, 'none');
 });
 
 test('stops after too many tool rounds', async () => {

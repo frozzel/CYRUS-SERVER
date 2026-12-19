@@ -66,6 +66,7 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | POST | `/api/avatar/speech-to-text` | Upload audio, get a transcript |
 | POST | `/api/hubspot/search-contact` · `/create-lead` · `/create-ticket` | HubSpot actions |
 | GET/POST | `/mcp` | MCP endpoint for AI agents |
+| POST | `/api/chatgpt/generate-response` | Meta-Verse VR demo chat: `{ userMessage }` in, `{ reply }` out (stateless) |
 | POST | `/api/demo/talk` | Ordering demo: chat turn with tool calls, reply, speech, visemes and the current order |
 | POST | `/api/demo/talk2` | Ordering demo greeting |
 | GET | `/api/demo/menu` | Demo menu with prices and options |
@@ -84,7 +85,33 @@ npm run dev            # http://localhost:8080
 
 Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN`, `HUBSPOT_OWNER_ID`, `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`.
 
-**Front end:** [TALKING_AVATAR-MAIN](https://github.com/frozzel/TALKING_AVATAR-MAIN) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com)
+**Front end:** [Demo_VR_Site](https://github.com/frozzel/Demo_VR_Site) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) · [restaurant demo](https://cyrusgroupinnovations.com/demo)
+
+## Changing AI models
+
+Every OpenAI model the server uses is set in one file, [`config/models.js`](config/models.js), and each one can be overridden with an environment variable. Swapping models (for example, when OpenAI retires one) is a settings change, not a code change.
+
+| Variable | Default | What it controls |
+| :-- | :-- | :-- |
+| `OPENAI_CHAT_MODEL` | `gpt-6-luna` | Arwin's replies, the restaurant ordering agent and the VR demo chat |
+| `OPENAI_SUMMARY_MODEL` | `gpt-6-luna` | The conversation summary emailed to the team with each lead |
+| `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text for the microphone button |
+| `OPENAI_REASONING_EFFORT` | `none` | Reasoning effort sent with chat requests |
+| `CORS_ALLOWED_ORIGINS_VR` | the Meta-Verse VR site's URL | Extra allowed origin for the VR demo |
+
+**To change a model:**
+
+1. Check OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations) for the recommended replacement, and confirm the new model supports Chat Completions (and the transcriptions endpoint, for `OPENAI_TRANSCRIBE_MODEL`).
+2. Try it locally first. Add the variable to your `.env` (for example `OPENAI_CHAT_MODEL=new-model-id`), then run:
+   ```bash
+   node scripts/check-models.js
+   ```
+   It prints the models in use and makes three live calls: a plain chat reply, a real tool-calling order turn (it should add a Harbor Salad with grilled salmon), and a transcription of a saved `public/speech-*.mp3` file if one exists. All three should say OK.
+3. In production, add the same variable under your host's environment settings (DigitalOcean: *App → Settings → Environment Variables*) and redeploy. Remove the variable to go back to the default.
+
+**Keep `OPENAI_REASONING_EFFORT` at `none`** unless you also move the ordering agent to the Responses API. GPT-6 Luna allows function calling through Chat Completions only with reasoning effort `none`, and the restaurant demo depends on function calling. `none` is also the fastest setting for live voice. If you change it, don't add `temperature` or `top_p` to requests; OpenAI rejects those when reasoning is on.
+
+**Migration history:** GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini leave OpenAI's API on January 14, 2027, and `whisper-1` / `gpt-4o-mini-transcribe` on February 26, 2027. This server moved to `gpt-6-luna` and `gpt-transcribe` in December 2026.
 
 ## Updating Arwin’s knowledge base
 

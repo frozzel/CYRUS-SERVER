@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/{{declineOrderId}}/pay"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "sourceId": "cnon:card-nonce-declined"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('4xx from Square', () => pm.expect(pm.response.code).to.be.within(400, 499));
+      pm.test('says declined', () => pm.expect(JSON.stringify(pm.response.json())).to.match(/DECLINE/));
+    language: text/javascript
+order: 9000

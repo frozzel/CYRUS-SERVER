@@ -16,8 +16,9 @@ function sendError(res, err) {
   return res.status(500).json({ error: 'Unexpected server error.' });
 }
 
+// Every Square call made through these routes is recorded in the trace buffer.
 function client() {
-  return square.createClient();
+  return square.createClient({ onCall: square.traceBuffer.push });
 }
 
 // GET /api/square/health
@@ -178,8 +179,63 @@ async function orderRead(req, res) {
   }
 }
 
+////////// Stage 4: payments, pickup status, trace //////////
+
+const SANDBOX_TOKENS = /^cnon:[a-z0-9-]+$/;
+
+// POST /api/square/orders/:orderId/pay   body (optional): { "sourceId": "cnon:card-nonce-declined" }
+async function orderPay(req, res) {
+  try {
+    const c = client();
+    const sourceId = (req.body && req.body.sourceId) || 'cnon:card-nonce-ok';
+    if (c.config.environment === 'sandbox' && !SANDBOX_TOKENS.test(sourceId)) {
+      return res.status(400).json({ error: 'In sandbox, sourceId must be a test token like cnon:card-nonce-ok.' });
+    }
+    if (c.config.environment !== 'sandbox') {
+      return res.status(403).json({ error: 'Paying from this test route is only allowed in sandbox.' });
+    }
+    const payment = await square.payOrder(c, req.params.orderId, { sourceId, note: 'Arwin demo (sandbox)' });
+    res.status(201).json({ payment: square.simplifyPayment(payment) });
+  } catch (err) {
+    if (!(err instanceof square.SquareError)) return res.status(400).json({ error: err.message });
+    sendError(res, err);
+  }
+}
+
+// GET /api/square/payments/:paymentId
+async function paymentRead(req, res) {
+  try {
+    res.json({ payment: square.simplifyPayment(await square.getPayment(client(), req.params.paymentId)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+}
+
+// POST /api/square/orders/:orderId/pickup   body: { "state": "RESERVED" | "PREPARED" | "COMPLETED" | "CANCELED" }
+async function orderPickupState(req, res) {
+  try {
+    const order = await square.updatePickupState(client(), req.params.orderId, req.body && req.body.state);
+    res.json({ order: square.simplifyOrder(order) });
+  } catch (err) {
+    if (!(err instanceof square.SquareError)) return res.status(400).json({ error: err.message });
+    sendError(res, err);
+  }
+}
+
+// GET /api/square/trace?since=<seq>   Recent Square calls (no secrets, no guest contact info).
+function traceRead(req, res) {
+  res.json({ calls: square.traceBuffer.list(Number(req.query.since) || 0) });
+}
+
+// POST /api/square/trace/clear
+function traceClear(req, res) {
+  square.traceBuffer.clear();
+  res.json({ cleared: true });
+}
+
 module.exports = {
   health, locations, location, updateLocation,
   catalogPreview, catalogSync, catalogRead,
-  orderPreview, orderCreate, orderRead, cartFromItems, sendError
+  orderPreview, orderCreate, orderRead, cartFromItems,
+  orderPay, paymentRead, orderPickupState, traceRead, traceClear, sendError
 };

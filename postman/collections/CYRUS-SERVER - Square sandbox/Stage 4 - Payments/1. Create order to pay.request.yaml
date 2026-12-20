@@ -1,0 +1,50 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "fish-tacos",
+          "qty": 1,
+          "modifiers": [
+            {
+              "groupId": "side",
+              "optionIds": [
+                "black-beans"
+              ]
+            },
+            {
+              "groupId": "changes",
+              "optionIds": [
+                "add-guac"
+              ]
+            }
+          ]
+        },
+        {
+          "itemId": "key-lime-pie",
+          "qty": 1
+        }
+      ],
+      "customer": {
+        "name": "Test Guest",
+        "phone": "+14045550123",
+        "email": "guest@example.com"
+      },
+      "referenceId": "postman-pay-test"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 201', () => pm.response.to.have.status(201));
+      const b = pm.response.json();
+      pm.test('totals match', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));
+      pm.collectionVariables.set('payOrderId', b.order.id);
+      pm.collectionVariables.set('payTotal', b.order.total);
+    language: text/javascript
+order: 2000

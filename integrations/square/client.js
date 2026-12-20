@@ -9,6 +9,7 @@
 
 const crypto = require('crypto');
 const axios = require('axios');
+const { summarizeCall } = require('./trace');
 
 const DEFAULT_VERSION = '2026-11-18';
 const BASE_URLS = {
@@ -66,10 +67,15 @@ function createClient(options = {}) {
     headers: { 'Content-Type': 'application/json' }
   });
 
+  // options.onCall({ method, path, status, ok, ms, summary }) runs after every call.
+  const onCall = options.onCall || null;
+  const report = (entry) => { if (onCall) { try { onCall(entry); } catch { /* never break a request over tracing */ } } };
+
   async function request(method, path, { data, params } = {}) {
     if (!cfg.accessToken) {
       throw new SquareError('SQUARE_ACCESS_TOKEN is not set. Add your sandbox access token to .env.');
     }
+    const started = Date.now();
     try {
       const res = await http.request({
         method,
@@ -81,9 +87,12 @@ function createClient(options = {}) {
           'Square-Version': cfg.version
         }
       });
+      report({ method, path, status: res.status || 200, ok: true, ms: Date.now() - started, summary: summarizeCall(method, path, res.data) });
       return res.data;
     } catch (err) {
-      throw toSquareError(err);
+      const e = toSquareError(err);
+      report({ method, path, status: e.status, ok: false, ms: Date.now() - started, summary: summarizeCall(method, path, { errors: e.errors.length ? e.errors : [{ code: e.message }] }) });
+      throw e;
     }
   }
 

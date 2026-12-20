@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/trace"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const calls = pm.response.json().calls;
+      pm.test('payments were traced', () => pm.expect(calls.some(c => c.path === '/v2/payments')).to.eql(true));
+      pm.test('no token or guest details in the log', () => { const t = JSON.stringify(calls); pm.expect(t).to.not.include('guest@example.com'); pm.expect(t).to.not.include('4045550123'); });
+      calls.forEach(c => console.log(`${c.method} ${c.path} ${c.status} ${c.ms}ms  ${c.summary}`));
+    language: text/javascript
+order: 10000

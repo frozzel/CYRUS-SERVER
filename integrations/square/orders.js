@@ -57,7 +57,7 @@ function buildOrder(cart, { idMap, locationId, customer = {}, pickupAt = null, p
     source: { name: 'Arwin AI host' },
     line_items: lineItems,
     taxes: [{ uid: 'sales-tax', catalog_object_id: taxId, scope: 'ORDER' }],
-    fulfillments: [{ type: 'PICKUP', state: 'PROPOSED', pickup_details: pickup }]
+    fulfillments: [{ uid: 'pickup', type: 'PICKUP', state: 'PROPOSED', pickup_details: pickup }]
   };
   if (referenceId) order.reference_id = String(referenceId).slice(0, 40);
   return order;

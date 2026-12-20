@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/{{payOrderId}}/pay"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "sourceId": "cnon:card-nonce-ok"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 201', () => pm.response.to.have.status(201));
+      const p = pm.response.json().payment;
+      pm.test('COMPLETED', () => pm.expect(p.status).to.eql('COMPLETED'));
+      pm.test('charged the order total', () => pm.expect(p.amount).to.eql(Number(pm.collectionVariables.get('payTotal'))));
+      pm.test('linked to the order', () => pm.expect(p.orderId).to.eql(pm.collectionVariables.get('payOrderId')));
+      pm.collectionVariables.set('paymentId', p.id);
+      console.log('receipt', p.receiptUrl);
+    language: text/javascript
+order: 3000

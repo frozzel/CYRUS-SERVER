@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/payments/{{paymentId}}"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      pm.test('same payment', () => pm.expect(pm.response.json().payment.id).to.eql(pm.collectionVariables.get('paymentId')));
+    language: text/javascript
+order: 4000

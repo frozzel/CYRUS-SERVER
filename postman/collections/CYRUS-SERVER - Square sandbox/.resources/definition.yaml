@@ -5,8 +5,12 @@ variables:
   adminKey: ""
   locationId: ""
   orderId: ""
+  payOrderId: ""
+  payTotal: ""
+  paymentId: ""
+  declineOrderId: ""
 auth:
-  - id: e4afb79c-5ba9-4b37-9d48-1617fcf53a4f
+  - id: a5b0cfc6-4367-4e85-8bb1-1edc8292ee87
     type: apikey
     name: apikey auth
     credentials:

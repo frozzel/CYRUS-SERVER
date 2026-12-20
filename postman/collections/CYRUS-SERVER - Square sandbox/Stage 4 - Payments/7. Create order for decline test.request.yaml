@@ -1,0 +1,28 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "side-fries",
+          "qty": 1
+        }
+      ],
+      "customer": {
+        "name": "Test Guest",
+        "phone": "+14045550123",
+        "email": "guest@example.com"
+      }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('declineOrderId', pm.response.json().order.id);
+    language: text/javascript
+order: 8000

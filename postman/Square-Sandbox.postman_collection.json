@@ -40,6 +40,22 @@
     {
       "key": "orderId",
       "value": ""
+    },
+    {
+      "key": "payOrderId",
+      "value": ""
+    },
+    {
+      "key": "payTotal",
+      "value": ""
+    },
+    {
+      "key": "paymentId",
+      "value": ""
+    },
+    {
+      "key": "declineOrderId",
+      "value": ""
     }
   ],
   "item": [
@@ -417,6 +433,316 @@
                 "exec": [
                   "pm.test('status 400', () => pm.response.to.have.status(400));",
                   "pm.test('says what is missing', () => pm.expect(pm.response.json().error).to.include('Still need'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stage 4 - Payments",
+      "item": [
+        {
+          "name": "0. Clear the call log",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/trace/clear"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1. Create order to pay",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"fish-tacos\",\n      \"qty\": 1,\n      \"modifiers\": [\n        {\n          \"groupId\": \"side\",\n          \"optionIds\": [\n            \"black-beans\"\n          ]\n        },\n        {\n          \"groupId\": \"changes\",\n          \"optionIds\": [\n            \"add-guac\"\n          ]\n        }\n      ]\n    },\n    {\n      \"itemId\": \"key-lime-pie\",\n      \"qty\": 1\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Test Guest\",\n    \"phone\": \"+14045550123\",\n    \"email\": \"guest@example.com\"\n  },\n  \"referenceId\": \"postman-pay-test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test('totals match', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));",
+                  "pm.collectionVariables.set('payOrderId', b.order.id);",
+                  "pm.collectionVariables.set('payTotal', b.order.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Pay with sandbox test card",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/{{payOrderId}}/pay",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceId\": \"cnon:card-nonce-ok\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const p = pm.response.json().payment;",
+                  "pm.test('COMPLETED', () => pm.expect(p.status).to.eql('COMPLETED'));",
+                  "pm.test('charged the order total', () => pm.expect(p.amount).to.eql(Number(pm.collectionVariables.get('payTotal'))));",
+                  "pm.test('linked to the order', () => pm.expect(p.orderId).to.eql(pm.collectionVariables.get('payOrderId')));",
+                  "pm.collectionVariables.set('paymentId', p.id);",
+                  "console.log('receipt', p.receiptUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Read payment back",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/payments/{{paymentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('same payment', () => pm.expect(pm.response.json().payment.id).to.eql(pm.collectionVariables.get('paymentId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Pickup -> RESERVED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/{{payOrderId}}/pickup",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state\": \"RESERVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('pickup is RESERVED', () => pm.expect(pm.response.json().order.fulfillment.state).to.eql('RESERVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Pickup -> PREPARED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/{{payOrderId}}/pickup",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state\": \"PREPARED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('pickup is PREPARED', () => pm.expect(pm.response.json().order.fulfillment.state).to.eql('PREPARED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Pickup -> COMPLETED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/{{payOrderId}}/pickup",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state\": \"COMPLETED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('pickup is COMPLETED', () => pm.expect(pm.response.json().order.fulfillment.state).to.eql('COMPLETED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Create order for decline test",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"side-fries\",\n      \"qty\": 1\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Test Guest\",\n    \"phone\": \"+14045550123\",\n    \"email\": \"guest@example.com\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('declineOrderId', pm.response.json().order.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Declined card is refused",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/{{declineOrderId}}/pay",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceId\": \"cnon:card-nonce-declined\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('4xx from Square', () => pm.expect(pm.response.code).to.be.within(400, 499));",
+                  "pm.test('says declined', () => pm.expect(JSON.stringify(pm.response.json())).to.match(/DECLINE/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Square call log",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/trace"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const calls = pm.response.json().calls;",
+                  "pm.test('payments were traced', () => pm.expect(calls.some(c => c.path === '/v2/payments')).to.eql(true));",
+                  "pm.test('no token or guest details in the log', () => { const t = JSON.stringify(calls); pm.expect(t).to.not.include('guest@example.com'); pm.expect(t).to.not.include('4045550123'); });",
+                  "calls.forEach(c => console.log(`${c.method} ${c.path} ${c.status} ${c.ms}ms  ${c.summary}`));"
                 ]
               }
             }

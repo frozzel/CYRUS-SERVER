@@ -1,0 +1,19 @@
+$kind: http-request
+name: 6. Pickup -> COMPLETED
+url: "{{baseUrl}}/api/square/orders/{{payOrderId}}/pickup"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "state": "COMPLETED"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      pm.test('pickup is COMPLETED', () => pm.expect(pm.response.json().order.fulfillment.state).to.eql('COMPLETED'));
+    language: text/javascript
+order: 7000

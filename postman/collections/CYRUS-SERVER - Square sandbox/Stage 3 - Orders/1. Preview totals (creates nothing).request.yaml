@@ -1,0 +1,76 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/preview"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "harbor-burger",
+          "qty": 2,
+          "modifiers": [
+            {
+              "groupId": "temp",
+              "optionIds": [
+                "medium"
+              ]
+            },
+            {
+              "groupId": "side",
+              "optionIds": [
+                "onion-rings"
+              ]
+            },
+            {
+              "groupId": "changes",
+              "optionIds": [
+                "add-bacon"
+              ]
+            }
+          ],
+          "notes": "no pickles"
+        },
+        {
+          "itemId": "harbor-salad",
+          "qty": 1,
+          "modifiers": [
+            {
+              "groupId": "protein",
+              "optionIds": [
+                "grilled-salmon"
+              ]
+            }
+          ]
+        },
+        {
+          "itemId": "soda",
+          "qty": 2,
+          "modifiers": [
+            {
+              "groupId": "flavor",
+              "optionIds": [
+                "sweet-tea"
+              ]
+            }
+          ]
+        }
+      ],
+      "customer": {
+        "name": "Test Guest",
+        "phone": "+14045550123",
+        "email": "guest@example.com"
+      }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('nothing created', () => pm.expect(b.created).to.eql(false));
+      pm.test('Square totals match our cart', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));
+      console.log('ours', b.totals.ours, 'square', b.totals.square);
+    language: text/javascript
+order: 1000

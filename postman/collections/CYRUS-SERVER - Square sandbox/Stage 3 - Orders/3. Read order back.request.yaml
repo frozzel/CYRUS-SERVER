@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/{{orderId}}"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const o = pm.response.json().order;
+      pm.test('same order', () => pm.expect(o.id).to.eql(pm.collectionVariables.get('orderId')));
+      pm.test('3 lines', () => pm.expect(o.lines.length).to.eql(3));
+      pm.test('pickup for Test Guest', () => pm.expect(o.fulfillment.recipient).to.eql('Test Guest'));
+    language: text/javascript
+order: 3000

@@ -1,7 +1,8 @@
 // Thin HTTP layer over integrations/square for testing in Postman.
 const square = require('../integrations/square');
 const { loadMenu } = require('../services/menu');
-const { TAX_RATE } = require('../services/cart');
+const cart = require('../services/cart');
+const { TAX_RATE } = cart;
 
 const DEFAULT_RESTAURANT = 'harbor-street-tavern';
 
@@ -116,4 +117,69 @@ async function catalogRead(req, res) {
   }
 }
 
-module.exports = { health, locations, location, updateLocation, catalogPreview, catalogSync, catalogRead, sendError };
+////////// Stage 3: orders //////////
+
+// Build a cart with our own rules (same checks Arwin's tools go through).
+// items: [{ itemId, qty, modifiers: [{ groupId, optionIds: [] }], notes }]
+function cartFromItems(menu, items) {
+  if (!Array.isArray(items) || !items.length) throw new cart.CartError('Send items: [{ itemId, qty, modifiers, notes }].');
+  let c = cart.emptyCart();
+  for (const it of items) c = cart.addItem(c, menu, it).cart;
+  return c;
+}
+
+async function prepareOrder(req) {
+  const restaurantId = restaurantOf(req);
+  const c = client();
+  const { items, customer, pickupAt, referenceId, note } = req.body || {};
+  const [menu, idMap] = await Promise.all([loadMenu(restaurantId), storeFor(c, restaurantId).load()]);
+  const ourCart = cartFromItems(menu, items);
+  const order = square.buildOrder(ourCart, {
+    idMap, locationId: c.config.locationId, customer, pickupAt, referenceId, note
+  });
+  return { c, ourCart, order };
+}
+
+function orderError(res, err) {
+  if (err instanceof cart.CartError || err instanceof square.OrderMappingError) {
+    return res.status(400).json({ error: err.message });
+  }
+  return sendError(res, err);
+}
+
+// POST /api/square/orders/preview   Square prices the order; nothing is created.
+async function orderPreview(req, res) {
+  try {
+    const { c, ourCart, order } = await prepareOrder(req);
+    const priced = square.simplifyOrder(await square.calculateOrder(c, order));
+    res.json({ created: false, totals: square.compareTotals(cart.totals(ourCart), priced), order: priced });
+  } catch (err) {
+    orderError(res, err);
+  }
+}
+
+// POST /api/square/orders   Create the order in Square (OPEN until paid in stage 4).
+async function orderCreate(req, res) {
+  try {
+    const { c, ourCart, order } = await prepareOrder(req);
+    const created = square.simplifyOrder(await square.createOrder(c, order));
+    res.status(201).json({ created: true, totals: square.compareTotals(cart.totals(ourCart), created), order: created });
+  } catch (err) {
+    orderError(res, err);
+  }
+}
+
+// GET /api/square/orders/:orderId
+async function orderRead(req, res) {
+  try {
+    res.json({ order: square.simplifyOrder(await square.getOrder(client(), req.params.orderId)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+}
+
+module.exports = {
+  health, locations, location, updateLocation,
+  catalogPreview, catalogSync, catalogRead,
+  orderPreview, orderCreate, orderRead, cartFromItems, sendError
+};

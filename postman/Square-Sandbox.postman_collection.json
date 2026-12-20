@@ -36,6 +36,10 @@
     {
       "key": "locationId",
       "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
     }
   ],
   "item": [
@@ -242,6 +246,177 @@
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "pm.test('no duplicates created', () => pm.expect(pm.response.json().created).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stage 3 - Orders",
+      "item": [
+        {
+          "name": "1. Preview totals (creates nothing)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/preview",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"harbor-burger\",\n      \"qty\": 2,\n      \"modifiers\": [\n        {\n          \"groupId\": \"temp\",\n          \"optionIds\": [\n            \"medium\"\n          ]\n        },\n        {\n          \"groupId\": \"side\",\n          \"optionIds\": [\n            \"onion-rings\"\n          ]\n        },\n        {\n          \"groupId\": \"changes\",\n          \"optionIds\": [\n            \"add-bacon\"\n          ]\n        }\n      ],\n      \"notes\": \"no pickles\"\n    },\n    {\n      \"itemId\": \"harbor-salad\",\n      \"qty\": 1,\n      \"modifiers\": [\n        {\n          \"groupId\": \"protein\",\n          \"optionIds\": [\n            \"grilled-salmon\"\n          ]\n        }\n      ]\n    },\n    {\n      \"itemId\": \"soda\",\n      \"qty\": 2,\n      \"modifiers\": [\n        {\n          \"groupId\": \"flavor\",\n          \"optionIds\": [\n            \"sweet-tea\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Test Guest\",\n    \"phone\": \"+14045550123\",\n    \"email\": \"guest@example.com\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('nothing created', () => pm.expect(b.created).to.eql(false));",
+                  "pm.test('Square totals match our cart', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));",
+                  "console.log('ours', b.totals.ours, 'square', b.totals.square);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Create order in Square",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"harbor-burger\",\n      \"qty\": 2,\n      \"modifiers\": [\n        {\n          \"groupId\": \"temp\",\n          \"optionIds\": [\n            \"medium\"\n          ]\n        },\n        {\n          \"groupId\": \"side\",\n          \"optionIds\": [\n            \"onion-rings\"\n          ]\n        },\n        {\n          \"groupId\": \"changes\",\n          \"optionIds\": [\n            \"add-bacon\"\n          ]\n        }\n      ],\n      \"notes\": \"no pickles\"\n    },\n    {\n      \"itemId\": \"harbor-salad\",\n      \"qty\": 1,\n      \"modifiers\": [\n        {\n          \"groupId\": \"protein\",\n          \"optionIds\": [\n            \"grilled-salmon\"\n          ]\n        }\n      ]\n    },\n    {\n      \"itemId\": \"soda\",\n      \"qty\": 2,\n      \"modifiers\": [\n        {\n          \"groupId\": \"flavor\",\n          \"optionIds\": [\n            \"sweet-tea\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Test Guest\",\n    \"phone\": \"+14045550123\",\n    \"email\": \"guest@example.com\"\n  },\n  \"referenceId\": \"postman-test\",\n  \"note\": \"Postman test order\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test('totals match', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));",
+                  "pm.test('order is OPEN', () => pm.expect(b.order.state).to.eql('OPEN'));",
+                  "pm.collectionVariables.set('orderId', b.order.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Read order back",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/orders/{{orderId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const o = pm.response.json().order;",
+                  "pm.test('same order', () => pm.expect(o.id).to.eql(pm.collectionVariables.get('orderId')));",
+                  "pm.test('3 lines', () => pm.expect(o.lines.length).to.eql(3));",
+                  "pm.test('pickup for Test Guest', () => pm.expect(o.fulfillment.recipient).to.eql('Test Guest'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Scheduled pickup preview",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/preview",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"harbor-burger\",\n      \"qty\": 2,\n      \"modifiers\": [\n        {\n          \"groupId\": \"temp\",\n          \"optionIds\": [\n            \"medium\"\n          ]\n        },\n        {\n          \"groupId\": \"side\",\n          \"optionIds\": [\n            \"onion-rings\"\n          ]\n        },\n        {\n          \"groupId\": \"changes\",\n          \"optionIds\": [\n            \"add-bacon\"\n          ]\n        }\n      ],\n      \"notes\": \"no pickles\"\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Test Guest\",\n    \"phone\": \"+14045550123\",\n    \"email\": \"guest@example.com\"\n  },\n  \"pickupAt\": \"2026-12-22T18:30:00-05:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('scheduled', () => pm.expect(b.order.fulfillment.scheduleType).to.eql('SCHEDULED'));",
+                  "console.log('pickupAt', b.order.fulfillment.pickupAt);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Bad cart is refused (expect 400)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/orders/preview",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": \"harbor-burger\",\n      \"qty\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('says what is missing', () => pm.expect(pm.response.json().error).to.include('Still need'));"
                 ]
               }
             }

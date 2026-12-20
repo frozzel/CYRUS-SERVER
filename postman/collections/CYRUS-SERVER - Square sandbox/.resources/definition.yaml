@@ -4,8 +4,9 @@ variables:
   baseUrl: http://localhost:8080
   adminKey: ""
   locationId: ""
+  orderId: ""
 auth:
-  - id: 3863da0d-a2ee-4f6c-8c7e-b2f6326ed08c
+  - id: e4afb79c-5ba9-4b37-9d48-1617fcf53a4f
     type: apikey
     name: apikey auth
     credentials:

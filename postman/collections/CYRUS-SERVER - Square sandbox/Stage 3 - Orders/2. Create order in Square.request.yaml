@@ -1,0 +1,78 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "harbor-burger",
+          "qty": 2,
+          "modifiers": [
+            {
+              "groupId": "temp",
+              "optionIds": [
+                "medium"
+              ]
+            },
+            {
+              "groupId": "side",
+              "optionIds": [
+                "onion-rings"
+              ]
+            },
+            {
+              "groupId": "changes",
+              "optionIds": [
+                "add-bacon"
+              ]
+            }
+          ],
+          "notes": "no pickles"
+        },
+        {
+          "itemId": "harbor-salad",
+          "qty": 1,
+          "modifiers": [
+            {
+              "groupId": "protein",
+              "optionIds": [
+                "grilled-salmon"
+              ]
+            }
+          ]
+        },
+        {
+          "itemId": "soda",
+          "qty": 2,
+          "modifiers": [
+            {
+              "groupId": "flavor",
+              "optionIds": [
+                "sweet-tea"
+              ]
+            }
+          ]
+        }
+      ],
+      "customer": {
+        "name": "Test Guest",
+        "phone": "+14045550123",
+        "email": "guest@example.com"
+      },
+      "referenceId": "postman-test",
+      "note": "Postman test order"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 201', () => pm.response.to.have.status(201));
+      const b = pm.response.json();
+      pm.test('totals match', () => pm.expect(b.totals.match, JSON.stringify(b.totals)).to.eql(true));
+      pm.test('order is OPEN', () => pm.expect(b.order.state).to.eql('OPEN'));
+      pm.collectionVariables.set('orderId', b.order.id);
+    language: text/javascript
+order: 2000

@@ -1,0 +1,52 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/preview"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "harbor-burger",
+          "qty": 2,
+          "modifiers": [
+            {
+              "groupId": "temp",
+              "optionIds": [
+                "medium"
+              ]
+            },
+            {
+              "groupId": "side",
+              "optionIds": [
+                "onion-rings"
+              ]
+            },
+            {
+              "groupId": "changes",
+              "optionIds": [
+                "add-bacon"
+              ]
+            }
+          ],
+          "notes": "no pickles"
+        }
+      ],
+      "customer": {
+        "name": "Test Guest",
+        "phone": "+14045550123",
+        "email": "guest@example.com"
+      },
+      "pickupAt": "2026-12-22T18:30:00-05:00"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('scheduled', () => pm.expect(b.order.fulfillment.scheduleType).to.eql('SCHEDULED'));
+      console.log('pickupAt', b.order.fulfillment.pickupAt);
+    language: text/javascript
+order: 4000

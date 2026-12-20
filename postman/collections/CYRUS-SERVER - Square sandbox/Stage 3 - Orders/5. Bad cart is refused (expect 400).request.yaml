@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/orders/preview"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "itemId": "harbor-burger",
+          "qty": 1
+        }
+      ]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 400', () => pm.response.to.have.status(400));
+      pm.test('says what is missing', () => pm.expect(pm.response.json().error).to.include('Still need'));
+    language: text/javascript
+order: 5000

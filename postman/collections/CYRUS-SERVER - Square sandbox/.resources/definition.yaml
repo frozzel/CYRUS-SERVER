@@ -5,8 +5,10 @@ variables:
   adminKey: ""
   locationId: ""
 auth:
-  type: apikey
-  credentials:
-    key: x-admin-key
-    in: header
-    value: "{{adminKey}}"
+  - id: 3863da0d-a2ee-4f6c-8c7e-b2f6326ed08c
+    type: apikey
+    name: apikey auth
+    credentials:
+      key: x-admin-key
+      value: "{{adminKey}}"
+      in: header

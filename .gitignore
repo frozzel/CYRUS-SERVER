@@ -135,3 +135,6 @@ dist
 # Local RAG source documents
 /knowledge/*
 !/knowledge/.gitkeep
+
+# Postman local workspace link (machine-specific)
+.postman/

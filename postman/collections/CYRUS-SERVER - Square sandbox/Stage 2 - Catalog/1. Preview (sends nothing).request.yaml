@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/catalog/preview"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('9 menu items', () => pm.expect(b.menuItems).to.eql(9));
+      pm.test('has objects', () => pm.expect(b.objects.length).to.be.above(0));
+      console.log('objectCount', b.objectCount, 'alreadyInSquare', b.alreadyInSquare, 'willCreate', b.willCreate);
+    language: text/javascript
+order: 1000

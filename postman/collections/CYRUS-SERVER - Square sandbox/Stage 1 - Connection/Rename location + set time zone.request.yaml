@@ -1,0 +1,21 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/locations/{{locationId}}"
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Harbor Street Tavern",
+      "timezone": "America/New_York"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const l = pm.response.json().location;
+      pm.test('renamed', () => pm.expect(l.name).to.eql('Harbor Street Tavern'));
+      pm.test('Eastern time', () => pm.expect(l.timezone).to.eql('America/New_York'));
+    language: text/javascript
+order: 4000

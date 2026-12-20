@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/catalog"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('matches the menu', () => pm.expect(b.problems).to.eql([]));
+      pm.test('9 items in Square', () => pm.expect(b.items.length).to.be.at.least(9));
+    language: text/javascript
+order: 3000

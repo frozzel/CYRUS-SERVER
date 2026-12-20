@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/api/square/catalog/sync"
+method: POST
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('sent objects', () => pm.expect(b.objectsSent).to.be.above(0));
+      console.log('created', b.created, 'updated', b.updated);
+    language: text/javascript
+order: 2000

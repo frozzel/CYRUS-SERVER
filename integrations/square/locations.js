@@ -37,4 +37,23 @@ async function checkConnection(client) {
   };
 }
 
-module.exports = { listLocations, getLocation, checkConnection, simplifyLocation };
+// Rename a location and/or set its time zone (IANA name, e.g. America/New_York).
+async function updateLocation(client, locationId, { name, timezone } = {}) {
+  const location = {};
+  if (name !== undefined) {
+    const n = String(name).trim();
+    if (!n || n.length > 255) throw new Error('name must be 1-255 characters.');
+    location.name = n;
+  }
+  if (timezone !== undefined) {
+    if (!Intl.supportedValuesOf('timeZone').includes(timezone)) {
+      throw new Error(`"${timezone}" is not a valid time zone. Use one like America/New_York.`);
+    }
+    location.timezone = timezone;
+  }
+  if (!Object.keys(location).length) throw new Error('Send name and/or timezone.');
+  const data = await client.put(`/v2/locations/${encodeURIComponent(locationId)}`, { location });
+  return simplifyLocation(data.location);
+}
+
+module.exports = { listLocations, getLocation, updateLocation, checkConnection, simplifyLocation };

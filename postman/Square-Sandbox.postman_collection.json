@@ -7,15 +7,36 @@
   "auth": {
     "type": "apikey",
     "apikey": [
-      { "key": "key", "value": "x-admin-key", "type": "string" },
-      { "key": "value", "value": "{{adminKey}}", "type": "string" },
-      { "key": "in", "value": "header", "type": "string" }
+      {
+        "key": "key",
+        "value": "x-admin-key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{adminKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
     ]
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" },
-    { "key": "adminKey", "value": "" },
-    { "key": "locationId", "value": "" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "adminKey",
+      "value": ""
+    },
+    {
+      "key": "locationId",
+      "value": ""
+    }
   ],
   "item": [
     {
@@ -23,37 +44,208 @@
       "item": [
         {
           "name": "Health",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/health" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('status 200', () => pm.response.to.have.status(200));",
-            "const b = pm.response.json();",
-            "pm.test('sandbox environment', () => pm.expect(b.environment).to.eql('sandbox'));",
-            "pm.test('has at least one location', () => pm.expect(b.locationCount).to.be.above(0));",
-            "if (b.locations && b.locations[0] && !pm.collectionVariables.get('locationId')) pm.collectionVariables.set('locationId', b.locations[0].id);"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('sandbox environment', () => pm.expect(b.environment).to.eql('sandbox'));",
+                  "pm.test('has at least one location', () => pm.expect(b.locationCount).to.be.above(0));",
+                  "if (b.locations && b.locations[0] && !pm.collectionVariables.get('locationId')) pm.collectionVariables.set('locationId', b.locations[0].id);"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "List locations",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/locations" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('status 200', () => pm.response.to.have.status(200));",
-            "pm.test('locations array', () => pm.expect(pm.response.json().locations).to.be.an('array'));"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/locations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('locations array', () => pm.expect(pm.response.json().locations).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get one location",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/locations/{{locationId}}" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('status 200', () => pm.response.to.have.status(200));",
-            "pm.test('same id', () => pm.expect(pm.response.json().location.id).to.eql(pm.collectionVariables.get('locationId')));"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/locations/{{locationId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('same id', () => pm.expect(pm.response.json().location.id).to.eql(pm.collectionVariables.get('locationId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rename location + set time zone",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/square/locations/{{locationId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Harbor Street Tavern\",\n  \"timezone\": \"America/New_York\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const l = pm.response.json().location;",
+                  "pm.test('renamed', () => pm.expect(l.name).to.eql('Harbor Street Tavern'));",
+                  "pm.test('Eastern time', () => pm.expect(l.timezone).to.eql('America/New_York'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Rejected without admin key (expect 401)",
-          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/square/health" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('status 401', () => pm.response.to.have.status(401));"
-          ] } }]
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stage 2 - Catalog",
+      "item": [
+        {
+          "name": "1. Preview (sends nothing)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/catalog/preview"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('9 menu items', () => pm.expect(b.menuItems).to.eql(9));",
+                  "pm.test('has objects', () => pm.expect(b.objects.length).to.be.above(0));",
+                  "console.log('objectCount', b.objectCount, 'alreadyInSquare', b.alreadyInSquare, 'willCreate', b.willCreate);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Sync menu to Square",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/catalog/sync"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('sent objects', () => pm.expect(b.objectsSent).to.be.above(0));",
+                  "console.log('created', b.created, 'updated', b.updated);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Read back + compare with menu",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/catalog"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('matches the menu', () => pm.expect(b.problems).to.eql([]));",
+                  "pm.test('9 items in Square', () => pm.expect(b.items.length).to.be.at.least(9));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Sync again (should create 0)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/square/catalog/sync"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no duplicates created', () => pm.expect(pm.response.json().created).to.eql(0));"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

@@ -56,6 +56,10 @@
     {
       "key": "declineOrderId",
       "value": ""
+    },
+    {
+      "key": "demoConvId",
+      "value": ""
     }
   ],
   "item": [
@@ -743,6 +747,175 @@
                   "pm.test('payments were traced', () => pm.expect(calls.some(c => c.path === '/v2/payments')).to.eql(true));",
                   "pm.test('no token or guest details in the log', () => { const t = JSON.stringify(calls); pm.expect(t).to.not.include('guest@example.com'); pm.expect(t).to.not.include('4045550123'); });",
                   "calls.forEach(c => console.log(`${c.method} ${c.path} ${c.status} ${c.ms}ms  ${c.summary}`));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stage 5a - Arwin to Square",
+      "item": [
+        {
+          "name": "1. Start a new order",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/demo/talk",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Hi, I'd like the blackened fish tacos with black beans and add guacamole, plus a key lime pie.\",\n  \"conversationsId\": \"{{demoConvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "console.log('ARWIN:', b.reply);",
+                  "console.log('status:', b.status, 'total:', b.order && b.order.total);",
+                  "if (b.pos) { console.log('POS:', JSON.stringify({ ...b.pos, calls: undefined })); (b.pos.calls || []).forEach(x => console.log(`  ${x.method} ${x.path} ${x.status} ${x.ms}ms  ${x.summary}`)); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('demoConvId', 'postman-' + Date.now());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. That's all + contact info",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/demo/talk",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"That's everything. My name is Test Guest, phone 404-555-0123, email guest@example.com.\",\n  \"conversationsId\": \"{{demoConvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "console.log('ARWIN:', b.reply);",
+                  "console.log('status:', b.status, 'total:', b.order && b.order.total);",
+                  "if (b.pos) { console.log('POS:', JSON.stringify({ ...b.pos, calls: undefined })); (b.pos.calls || []).forEach(x => console.log(`  ${x.method} ${x.path} ${x.status} ${x.ms}ms  ${x.summary}`)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Confirm (sends to Square)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/demo/talk",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Yes, that's all correct. Please send it to the kitchen.\",\n  \"conversationsId\": \"{{demoConvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "console.log('ARWIN:', b.reply);",
+                  "console.log('status:', b.status, 'total:', b.order && b.order.total);",
+                  "if (b.pos) { console.log('POS:', JSON.stringify({ ...b.pos, calls: undefined })); (b.pos.calls || []).forEach(x => console.log(`  ${x.method} ${x.path} ${x.status} ${x.ms}ms  ${x.summary}`)); }",
+                  "pm.test('order confirmed', () => pm.expect(b.status).to.eql('confirmed'));",
+                  "pm.test('sent to Square', () => pm.expect(b.pos && b.pos.orderId, JSON.stringify(b.pos)).to.be.a('string'));",
+                  "pm.test('Square total matches ticket', () => pm.expect(b.pos.totalsMatch).to.eql(true));",
+                  "pm.test('paid with sandbox test card', () => pm.expect(b.pos.paid).to.eql(true));",
+                  "if (b.pos && b.pos.orderId) pm.collectionVariables.set('orderId', b.pos.orderId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Kitchen view shows the Square order id",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/demo/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const latest = pm.response.json()[0];",
+                  "pm.test('latest order has a Square id', () => pm.expect(latest.posOrderId).to.eql(pm.collectionVariables.get('orderId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Read it in Square",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/square/orders/{{orderId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "console.log(JSON.stringify(pm.response.json().order, null, 2));"
                 ]
               }
             }

@@ -8,6 +8,7 @@ const { loadMenu } = require('../services/menu');
 const { runOrderTurn } = require('../services/orderAgent');
 const { newOrderState } = require('../services/orderTools');
 const { summarize } = require('../services/cart');
+const { getPos } = require('../services/pos');
 
 const MAX_TEXT = 1000;
 const HISTORY = 30;
@@ -60,6 +61,7 @@ exports.talk = async (req, res) => {
     conv.markModified('order');
 
     let pickupTime;
+    let pos; // what the POS did with this order (only on the confirming turn)
     if (!wasConfirmed && out.state.status === 'confirmed') {
       const t = summarize(out.state.cart, profile.taxRate);
       pickupTime = new Date(Date.now() + profile.prepMinutes * 60 * 1000);
@@ -74,16 +76,55 @@ exports.talk = async (req, res) => {
         confirmedAt: new Date()
       });
       conv.orderId = order._id;
+      pos = await sendToPos(order, out.state, pickupTime);
     }
     await conv.save();
 
     const speech = await speak(out.reply, req.body.voice);
-    return res.json({ ...speech, reply: out.reply, ...orderView(out.state, { pickupTime }) });
+    return res.json({ ...speech, reply: out.reply, ...orderView(out.state, { pickupTime, pos }) });
   } catch (err) {
     console.error('Demo talk failed:', err);
     return res.status(500).json({ error: 'Demo ordering failed', details: err.message });
   }
 };
+
+// Send a just-confirmed order to the POS (Square), if POS_PROVIDER is set.
+// Never breaks the conversation: on failure the order stays saved here and we
+// return the error for the ticket. Square call details go back to the browser
+// only when DEMO_SHOW_POS_CALLS=true, and never include tokens or guest contact info.
+async function sendToPos(order, state, pickupTime) {
+  const pos = getPos();
+  if (!pos) return undefined;
+  try {
+    const result = await pos.sendOrder({
+      restaurantId: profile.restaurantId,
+      cart: state.cart,
+      customer: state.customer,
+      pickupTime,
+      referenceId: String(order._id),
+      taxRate: profile.taxRate
+    });
+    order.status = 'sent_to_pos';
+    order.posOrderId = result.posOrderId;
+    order.pos = {
+      provider: result.provider, environment: result.environment, total: result.total,
+      totalsMatch: result.totalsMatch, paid: result.paid, paymentId: result.paymentId || undefined, sentAt: new Date()
+    };
+    await order.save();
+    return {
+      provider: result.provider,
+      orderId: result.posOrderId,
+      paid: result.paid,
+      totalsMatch: result.totalsMatch,
+      calls: process.env.DEMO_SHOW_POS_CALLS === 'true' ? result.calls : undefined
+    };
+  } catch (err) {
+    console.error('POS send failed:', err.message);
+    order.pos = { provider: pos.name, error: err.message.slice(0, 300), sentAt: new Date() };
+    await order.save().catch(() => {});
+    return { provider: pos.name, error: 'Could not send the order to the POS. It is saved and the kitchen can still see it.' };
+  }
+}
 
 // POST /api/demo/talk2  { text, conversationsId, voice? }  Spoken greeting, saved to the demo chat only.
 exports.greet = async (req, res) => {
@@ -136,6 +177,8 @@ exports.kitchenOrders = async (req, res) => {
       pickupTime: o.pickupTime,
       confirmedAt: o.confirmedAt,
       totals: o.totals,
+      posOrderId: o.posOrderId,
+      pos: o.pos ? { provider: o.pos.provider, paid: o.pos.paid, error: o.pos.error ? 'send failed' : undefined } : undefined,
       lines: summarize(o.cart || { lines: [] }, profile.taxRate).lines
     })));
   } catch (err) {

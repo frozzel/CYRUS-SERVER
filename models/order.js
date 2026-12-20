@@ -10,6 +10,16 @@ const OrderSchema = new Schema({
   totals: { subtotal: Number, tax: Number, total: Number }, // cents
   pickupTime: Date,
   posOrderId: String, // e.g. Square sandbox order id
+  pos: {
+    provider: String,     // 'square'
+    environment: String,  // 'sandbox' | 'production'
+    total: Number,        // cents, as the POS calculated it
+    totalsMatch: Boolean, // POS total == our cart total
+    paid: Boolean,
+    paymentId: String,
+    error: String,        // why sending failed (order still saved here)
+    sentAt: Date
+  },
   confirmedAt: Date
 }, { timestamps: true });
 

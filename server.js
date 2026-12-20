@@ -40,6 +40,10 @@ app.use('/api/hubspot', hubspotRouter);
 app.use('/api/demo', demoRouter); // separate from /api/avatar (own collection, no leads)
 const vrChatRouter = require('./routes/vrChat.js'); // Meta-Verse VR demo chat (moved from uni-server)
 app.use('/api/chatgpt', vrChatRouter);
+// Square POS integration test routes: only mounted when SQUARE_ROUTES_ENABLED=true
+if (process.env.SQUARE_ROUTES_ENABLED === 'true') {
+  app.use('/api/square', require('./routes/square.js'));
+}
 // MCP endpoint — open CORS so any agent builder can connect
 app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpRouter);
 

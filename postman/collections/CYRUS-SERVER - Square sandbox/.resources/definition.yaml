@@ -1,0 +1,12 @@
+$kind: collection
+description: Square integration test routes. Set the collection variables baseUrl and adminKey (same value as ADMIN_API_KEY in .env). Start with Health.
+variables:
+  baseUrl: http://localhost:8080
+  adminKey: ""
+  locationId: ""
+auth:
+  type: apikey
+  credentials:
+    key: x-admin-key
+    in: header
+    value: "{{adminKey}}"

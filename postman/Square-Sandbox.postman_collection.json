@@ -1,0 +1,61 @@
+{
+  "info": {
+    "name": "CYRUS-SERVER - Square sandbox",
+    "description": "Square integration test routes. Set the collection variables baseUrl and adminKey (same value as ADMIN_API_KEY in .env). Start with Health.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "x-admin-key", "type": "string" },
+      { "key": "value", "value": "{{adminKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "adminKey", "value": "" },
+    { "key": "locationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Stage 1 - Connection",
+      "item": [
+        {
+          "name": "Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "const b = pm.response.json();",
+            "pm.test('sandbox environment', () => pm.expect(b.environment).to.eql('sandbox'));",
+            "pm.test('has at least one location', () => pm.expect(b.locationCount).to.be.above(0));",
+            "if (b.locations && b.locations[0] && !pm.collectionVariables.get('locationId')) pm.collectionVariables.set('locationId', b.locations[0].id);"
+          ] } }]
+        },
+        {
+          "name": "List locations",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/locations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('locations array', () => pm.expect(pm.response.json().locations).to.be.an('array'));"
+          ] } }]
+        },
+        {
+          "name": "Get one location",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/square/locations/{{locationId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('same id', () => pm.expect(pm.response.json().location.id).to.eql(pm.collectionVariables.get('locationId')));"
+          ] } }]
+        },
+        {
+          "name": "Rejected without admin key (expect 401)",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/square/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 401', () => pm.response.to.have.status(401));"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}

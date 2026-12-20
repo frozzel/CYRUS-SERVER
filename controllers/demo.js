@@ -113,6 +113,7 @@ async function sendToPos(order, state, pickupTime) {
     await order.save();
     return {
       provider: result.provider,
+      environment: result.environment,
       orderId: result.posOrderId,
       paid: result.paid,
       totalsMatch: result.totalsMatch,
@@ -159,6 +160,14 @@ exports.currentOrder = async (req, res) => {
   try {
     const conv = await DemoConversation.findOne({ conversationsId: req.params.conversationsId }).lean();
     const state = conv?.order?.cart ? conv.order : newOrderState();
+    // After a reload, bring back the "Sent to Square" badge for a confirmed order.
+    let pos;
+    if (conv?.orderId) {
+      const o = await Order.findById(conv.orderId).select('posOrderId pos pickupTime').lean();
+      if (o?.posOrderId) pos = { provider: o.pos?.provider, environment: o.pos?.environment, orderId: o.posOrderId, paid: !!o.pos?.paid, totalsMatch: o.pos?.totalsMatch };
+      else if (o?.pos?.error) pos = { provider: o.pos.provider, error: 'send failed' };
+      return res.json(orderView(state, { pickupTime: o?.pickupTime, pos }));
+    }
     res.json(orderView(state));
   } catch (err) {
     res.status(500).json({ error: 'Order lookup failed', details: err.message });

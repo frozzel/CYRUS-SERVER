@@ -138,3 +138,6 @@ dist
 
 # Postman local workspace link (machine-specific)
 .postman/
+
+# Generated speech audio (created at runtime)
+public/

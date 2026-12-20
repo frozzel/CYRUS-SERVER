@@ -22,7 +22,7 @@ function createSquarePos({ env = process.env, makeClient = square.createClient, 
       const calls = [];
       const client = makeClient({
         env,
-        onCall: (entry) => { calls.push(entry); square.traceBuffer.push(entry); }
+        onCall: (entry) => { calls.push({ ...entry, at: new Date().toISOString() }); square.traceBuffer.push(entry); }
       });
       const idMap = await storeFor(order.restaurantId, client.config.environment).load();
       const sqOrder = square.buildOrder(order.cart, {

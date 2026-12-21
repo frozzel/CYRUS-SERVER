@@ -1,12 +1,12 @@
 # Arwin: AI Voice Assistant Server
 
-The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-6 Luna grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code, and a separate **restaurant ordering demo** where Arwin takes takeout orders for a made-up tavern.
+The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-6 Luna grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code, and a separate **restaurant ordering demo** where Arwin takes takeout orders for a made-up tavern and sends confirmed orders into a **Square POS sandbox**.
 
 **Try it:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) (Cyrus Group assistant) · [cyrusgroupinnovations.com/demo](https://cyrusgroupinnovations.com/demo) (restaurant ordering demo)
 
 https://github.com/user-attachments/assets/96ac6a56-6f0e-428d-80c0-6e03ef80d4a2
 
-![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--6_Luna_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![RAG](https://img.shields.io/badge/RAG-Embeddings_+_Vector_Search-412991?style=flat-square&logo=openai&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--6_Luna_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![RAG](https://img.shields.io/badge/RAG-Embeddings_+_Vector_Search-412991?style=flat-square&logo=openai&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square) ![Square](https://img.shields.io/badge/Square_POS_(sandbox)-3E4348?style=flat-square&logo=square&logoColor=white)
 
 ## How it works
 
@@ -51,7 +51,32 @@ A second agent, kept fully separate from the production assistant (its own route
 - **Allergy guardrails.** Allergy answers come only from the menu's allergen data; anything not listed gets "can't guarantee, please call."
 - **Live ticket and kitchen view.** The front end shows an itemized order ticket that updates each turn; `GET /api/demo/orders` lists confirmed orders.
 - **Menu.** Loaded from MongoDB (`npm run menu:seed`), falling back to `data/harbor-menu.json`. Demo conversations expire after 7 days.
-- **Tests.** Cart rules, the tool loop and add-on pricing are unit tested with `node:test` (`npm test`).
+- **Sent to a real POS.** Confirmed orders go to a Square sandbox (see below), and the ticket shows "Sent to Square POS" once Square accepts them.
+- **Tests.** Cart rules, the tool loop, add-on pricing and every Square module are unit tested with `node:test` (`npm test`).
+
+## Square POS integration (sandbox)
+
+Confirmed demo orders don't stop at a ticket on screen: they land in a **Square POS sandbox** as real Square orders, priced by Square and paid with a Square test card. It's built in small, separately testable layers so the same code can serve a future phone-ordering channel.
+
+```mermaid
+flowchart LR
+    A["Arwin confirms order<br/>(guest said yes)"] --> M[("MongoDB<br/>demo order")]
+    A --> P["services/pos<br/>channel-neutral POS adapter"]
+    P --> O["Square Orders API<br/>create order + PICKUP fulfillment"]
+    P --> C{"Totals match?<br/>our cart vs Square"}
+    O --> PAY["Square Payments API<br/>sandbox test card"]
+    Q["Each order change"] --> CALC["Square Orders calculate<br/>live price check (no order created)"]
+    CALC --> T["Ticket: ✓ Square agrees · $x"]
+    S["npm / admin route"] --> CAT["Square Catalog API<br/>menu sync: items, variations,<br/>modifier lists, categories, tax"]
+```
+
+- **Menu sync.** `integrations/square/catalog.js` turns the Harbor Street menu into Square catalog objects (categories, items, variations, modifier lists with min/max rules, and the 7% sales tax) and pushes them with one batch upsert. Square's real IDs and versions are saved in MongoDB (`SquareCatalogMap`), so re-syncing updates the same objects instead of duplicating them.
+- **Orders.** `integrations/square/orders.js` maps the cart to a Square order (line items, modifiers, kitchen notes, order-level tax) with a **PICKUP** fulfillment: ASAP (ready in 20 minutes) or a scheduled time, plus the guest's name, phone and email.
+- **Square checks our math.** After every change to the order, the server asks Square's `orders/calculate` endpoint to price the cart without creating anything, and the ticket shows **"✓ Square agrees"** when Square's total matches the cart's own integer-cent math. The check runs off the reply path (`POST /api/demo/price`), so it never slows Arwin's voice reply. When the order is confirmed, the created order's total is compared again and stored with it.
+- **Payment and pickup status.** In the sandbox, the order is paid with Square's test card token and pickup status can move through RESERVED → PREPARED → COMPLETED.
+- **Never breaks the conversation.** If Square is down or rejects a call, the order is still saved and confirmed to the guest, and the error is recorded on the order.
+- **Live API console.** The demo page shows a see-through console under the ticket listing each Square call (method, path, status, timing, short summary). It never includes the access token or the guest's phone or email.
+- **Safety.** Sandbox only: the pay route accepts only Square's sandbox test tokens (`cnon:`). Every write uses an idempotency key, the API version is pinned (`SQUARE_VERSION`), and the admin/test routes (`/api/square/*`) are mounted only when `SQUARE_ROUTES_ENABLED=true` and require an `x-admin-key` header. A Postman collection (`postman/Square-Sandbox.postman_collection.json`) walks through every stage.
 
 ## Project history
 
@@ -71,7 +96,9 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | POST | `/api/demo/talk2` | Ordering demo greeting |
 | GET | `/api/demo/menu` | Demo menu with prices and options |
 | GET | `/api/demo/order/:conversationsId` | Current order for a demo conversation |
-| GET | `/api/demo/orders` | Confirmed demo orders (kitchen view) |
+| GET | `/api/demo/orders` | Confirmed demo orders (kitchen view), with the Square order ID |
+| POST | `/api/demo/price` | Live Square price check for the current cart: `{ posQuote, cartTotal }` |
+| GET/POST/PUT | `/api/square/*` | Local admin/test routes for the Square sandbox (health, locations, catalog sync, orders, pay, pickup status, call trace). Off unless `SQUARE_ROUTES_ENABLED=true`; needs `x-admin-key` |
 
 ## Run it locally
 
@@ -84,6 +111,8 @@ npm run dev            # http://localhost:8080
 ```
 
 Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN`, `HUBSPOT_OWNER_ID`, `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`.
+
+Square (optional): `POS_PROVIDER=square`, `SQUARE_ACCESS_TOKEN`, `SQUARE_ENVIRONMENT=sandbox`, `SQUARE_LOCATION_ID`, `POS_AUTOPAY_SANDBOX`, `DEMO_SHOW_POS_CALLS`, `DEMO_SQUARE_LIVE_PRICING`. Local testing only: `SQUARE_ROUTES_ENABLED`, `ADMIN_API_KEY`.
 
 **Front end:** [Demo_VR_Site](https://github.com/frozzel/Demo_VR_Site) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) · [restaurant demo](https://cyrusgroupinnovations.com/demo)
 

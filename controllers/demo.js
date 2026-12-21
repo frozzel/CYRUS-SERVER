@@ -78,10 +78,13 @@ exports.talk = async (req, res) => {
       conv.orderId = order._id;
       pos = await sendToPos(order, out.state, pickupTime);
     }
+    // Tell the page the cart changed so it can ask Square for a live price
+    // (POST /api/demo/price) after showing the reply. Keeps Square off the reply's critical path.
+    const priceCheck = livePricingOn() && out.state.status !== 'confirmed' && cartChanged(state.cart, out.state.cart) && out.state.cart.lines.length > 0;
     await conv.save();
 
     const speech = await speak(out.reply, req.body.voice);
-    return res.json({ ...speech, reply: out.reply, ...orderView(out.state, { pickupTime, pos }) });
+    return res.json({ ...speech, reply: out.reply, ...orderView(out.state, { pickupTime, pos, priceCheck: priceCheck || undefined }) });
   } catch (err) {
     console.error('Demo talk failed:', err);
     return res.status(500).json({ error: 'Demo ordering failed', details: err.message });
@@ -124,6 +127,37 @@ async function sendToPos(order, state, pickupTime) {
     order.pos = { provider: pos.name, error: err.message.slice(0, 300), sentAt: new Date() };
     await order.save().catch(() => {});
     return { provider: pos.name, error: 'Could not send the order to the POS. It is saved and the kitchen can still see it.' };
+  }
+}
+
+function cartChanged(before, after) {
+  return JSON.stringify(before?.lines || []) !== JSON.stringify(after?.lines || []);
+}
+
+function livePricingOn() {
+  return process.env.DEMO_SQUARE_LIVE_PRICING === 'true' && !!getPos();
+}
+
+// Live check: Square prices the cart (nothing is created) so the ticket can show
+// that Square agrees with every change. Off unless DEMO_SQUARE_LIVE_PRICING=true.
+async function quoteFromPos(cart) {
+  if (process.env.DEMO_SQUARE_LIVE_PRICING !== 'true') return undefined;
+  const pos = getPos();
+  if (!pos || !pos.priceCart || !cart?.lines?.length) return undefined;
+  try {
+    const q = await pos.priceCart({ restaurantId: profile.restaurantId, cart, taxRate: profile.taxRate });
+    return {
+      provider: q.provider,
+      environment: q.environment,
+      subtotal: q.subtotal,
+      tax: q.tax,
+      total: q.total,
+      totalsMatch: q.totalsMatch,
+      calls: process.env.DEMO_SHOW_POS_CALLS === 'true' ? q.calls : undefined
+    };
+  } catch (err) {
+    console.error('POS price check failed:', err.message);
+    return { provider: pos.name, error: 'price check failed' };
   }
 }
 
@@ -192,5 +226,27 @@ exports.kitchenOrders = async (req, res) => {
     })));
   } catch (err) {
     res.status(500).json({ error: 'Orders unavailable', details: err.message });
+  }
+};
+
+// POST /api/demo/price  { conversationsId }  Live Square price for the current cart.
+// Called by the page after a reply that changed the cart. Nothing is created in Square.
+exports.price = async (req, res) => {
+  const { conversationsId } = req.body || {};
+  if (!conversationsId || typeof conversationsId !== 'string' || conversationsId.length > 100) {
+    return res.status(400).json({ error: 'conversationsId is required' });
+  }
+  if (!livePricingOn()) return res.json({});
+  try {
+    const conv = await DemoConversation.findOne({ conversationsId }).select('order').lean();
+    const cart = conv?.order?.cart;
+    if (!cart?.lines?.length || conv.order.status === 'confirmed') return res.json({});
+    const started = Date.now();
+    const posQuote = await quoteFromPos(cart);
+    if (process.env.DEMO_TIMING_LOG === 'true') console.log(`Demo price check: ${Date.now() - started}ms`);
+    return res.json({ posQuote, cartTotal: summarize(cart, profile.taxRate).total });
+  } catch (err) {
+    console.error('Demo price route failed:', err.message);
+    return res.json({ posQuote: { error: 'price check failed' } });
   }
 };

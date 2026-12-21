@@ -86,3 +86,24 @@ test('a missing catalog sync fails with a clear error (the demo catches it)', as
   const pos = createSquarePos({ env: {}, makeClient: fakeMakeClient([]), storeFor: memStore({}) });
   await assert.rejects(pos.sendOrder({ restaurantId: 'harbor-street-tavern', cart: demoCart(), taxRate: 0.07, customer: {} }), /Run the catalog sync first/);
 });
+
+test('priceCart asks Square to calculate (no order created) and compares totals', async () => {
+  const log = [];
+  const make = ({ onCall }) => ({
+    config: { environment: 'sandbox', locationId: 'L1' },
+    post: async (path, body) => {
+      log.push([path, body]);
+      onCall({ method: 'POST', path, status: 200, ok: true, ms: 3, summary: 'priced' });
+      return { order: { line_items: [{}, {}], total_money: { amount: 2664 }, total_tax_money: { amount: 174 }, total_discount_money: { amount: 0 } } };
+    }
+  });
+  const pos = createSquarePos({ env: {}, makeClient: make, storeFor: memStore(fullIdMap()) });
+  const q = await pos.priceCart({ restaurantId: 'harbor-street-tavern', cart: demoCart(), taxRate: 0.07 });
+  assert.deepEqual(log.map(([p]) => p), ['/v2/orders/calculate']);
+  assert.equal(q.total, 2664);
+  assert.equal(q.tax, 174);
+  assert.equal(q.subtotal, 2490);
+  assert.equal(q.totalsMatch, true);
+  assert.equal(q.calls.length, 1);
+  assert.ok(q.calls[0].at);
+});

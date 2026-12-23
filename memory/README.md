@@ -33,7 +33,7 @@ Every application needs the exact resume that was sent and the job description, 
 
 ## Importing the tracker
 
-`npm run memory:import` shows what would be imported and changes nothing. Add `-- --notes` to read every note, `-- --notes toast` for one company, or `-- --save` to save it. The data is in `memory/private/tracker.json`, which git ignores. Running it again adds nothing twice, and once the inbox check is live it leaves existing records alone.
+`npm run memory:import` shows what would be imported and changes nothing. Add `-- --notes` to read every note, `-- --notes toast` for one company, or `-- --save` to save it. `npm run memory:check:data` compares every field in the database with the file. The data is in `memory/private/tracker.json`, which git ignores. Running it again adds nothing twice, and once the inbox check is live it leaves existing records alone.
 
 ## Logs
 

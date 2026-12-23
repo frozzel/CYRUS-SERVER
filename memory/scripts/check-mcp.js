@@ -1,0 +1,122 @@
+// Live test for step 1e:  npm run memory:check:mcp
+// Uses all five tools the way Claude does, against the real database, with
+// made-up records that are removed afterwards. Starts the endpoint by itself,
+// so Arwin's server doesn't have to be running. To test the live site instead:
+//   npm run memory:check:mcp -- --url https://<your-site>/memory/mcp
+require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env'), quiet: true });
+const urlAt = process.argv.indexOf('--url');
+const REMOTE = urlAt > -1 ? process.argv[urlAt + 1] : null;
+if (!REMOTE) { delete process.env.JOB_CALENDAR_KEY; delete process.env.JOB_CALENDAR_ID; } // the calendar has its own check
+const express = require('express');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+const log = require('../log');
+const { connect, disconnect } = require('../db');
+const { Contact, Opportunity, Event, FollowUp, InboxRun } = require('../models');
+const { createRouter } = require('../mcp/route');
+const { MIN_LENGTH } = require('../mcp/auth');
+
+const TAG = 'zz-mcp-check';
+const COMPANY = 'Zz Mcp Test Company';
+const KEY = String(process.env.JOB_MEMORY_KEY || '').trim();
+let passed = 0;
+let failed = 0;
+let runId;
+
+function expect(condition, message) { if (!condition) throw new Error(message); }
+async function check(name, run) {
+  console.log('');
+  log.step(name);
+  try { await run(); passed += 1; log.ok(`PASS  ${name}`); }
+  catch (err) { failed += 1; log.fail(`FAIL  ${name}`, { reason: err.message }); }
+}
+
+async function cleanUp() {
+  await Event.deleteMany({ loggedBy: TAG });
+  await FollowUp.deleteMany({ createdBy: TAG });
+  await Opportunity.deleteMany({ _id: TAG });
+  await Contact.deleteMany({ company: COMPANY });
+  if (runId) await InboxRun.deleteOne({ _id: runId });
+}
+
+(async () => {
+  if (KEY.length < MIN_LENGTH) throw new Error(`JOB_MEMORY_KEY is missing from .env, or shorter than ${MIN_LENGTH} characters (see memory/README.md)`);
+  await connect();
+  let listener;
+  let url = REMOTE;
+  if (!url) {
+    const app = express().use(express.json()).use('/memory/mcp', createRouter());
+    listener = await new Promise((resolve) => { const l = app.listen(0, '127.0.0.1', () => resolve(l)); });
+    url = `http://127.0.0.1:${listener.address().port}/memory/mcp`;
+  }
+  log.step('testing', { url });
+
+  const client = new Client({ name: TAG, version: '1.0.0' });
+  const call = async (name, args = {}) => {
+    const answer = await client.callTool({ name, arguments: args });
+    if (answer.isError) throw new Error(answer.content[0].text);
+    return JSON.parse(answer.content[0].text);
+  };
+  const post = (headers) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+  });
+  const about = { opportunityId: TAG, contact: { name: 'Zz Mcp Tester', email: 'zz.mcp@zz-test.example', company: COMPANY }, skill: TAG };
+
+  try {
+    await cleanUp();
+    await Opportunity.create({ _id: TAG, company: COMPANY, role: 'Test role', status: 'applied' });
+    await check('a call without the key is refused', async () => expect((await post({})).status === 401, 'It was let in'));
+    await check('a call with the wrong key is refused', async () => expect((await post({ Authorization: `Bearer ${'x'.repeat(64)}` })).status === 401, 'It was let in'));
+    await check('with the key, Claude sees the five tools', async () => {
+      await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${KEY}` } } }));
+      const { tools } = await client.listTools();
+      expect(tools.length === 5, `It sees ${tools.length}`);
+      log.ok('tools', { names: tools.map((t) => t.name).join(', ') });
+    });
+    await check('log_event saves a message once', async () => {
+      const message = { ...about, source: 'gmail', sourceId: `${TAG}-1`, at: new Date(Date.now() - 60000).toISOString(), kind: 'message', channel: 'email', direction: 'in', triage: 'fyi', summary: 'Automatic confirmation' };
+      expect((await call('log_event', message)).saved, 'Not saved');
+      expect(!(await call('log_event', message)).saved, 'Saved twice');
+    });
+    let contactId;
+    await check('find_contact returns the person with their history', async () => {
+      const { contacts } = await call('find_contact', { email: 'zz.mcp@zz-test.example' });
+      expect(contacts.length === 1 && contacts[0].recentEvents.length === 1 && contacts[0].opportunities[0]._id === TAG, 'The history is missing');
+      contactId = contacts[0]._id;
+    });
+    await check('save_follow_up sets a follow-up and closes it', async () => {
+      const args = { opportunityId: TAG, contactId, skill: TAG };
+      expect((await call('save_follow_up', { ...args, what: 'MCP test, please ignore', inWorkingDays: 3 })).result === 'set', 'Not set');
+      expect((await call('save_follow_up', { ...args, action: 'done' })).followUp.status === 'done', 'Not closed');
+    });
+    await check('start_inbox_run and finish_inbox_run work together', async () => {
+      const run = await call('start_inbox_run');
+      expect(!run.alreadyRunning, 'Another inbox check is running; try again in a few minutes');
+      runId = run.runId;
+      expect(run.since.gmail && run.since.icloud && run.since.linkedin, 'Start times are missing');
+      const done = await call('finish_inbox_run', { runId, results: { gmail: { reached: true, read: 1, saved: 1 }, icloud: { reached: false, problem: 'test' } } });
+      expect(done.status === 'done' && done.skipped.includes('icloud'), 'The run was not finished properly');
+    });
+    await check('bad input is refused with a clear reason', async () => {
+      const refused = async (name, args, pattern) => {
+        const reason = await call(name, args).then(() => 'it was allowed', (err) => err.message);
+        expect(pattern.test(reason), `Wrong answer: ${reason}`);
+      };
+      await refused('find_contact', { email: { $ne: null } }, /must be text/);
+      await refused('log_event', { ...about, source: 'manual', sourceId: `${TAG}-2`, at: new Date().toISOString(), kind: 'note', summary: 'His SSN is 123-45-6789' }, /Social Security/);
+    });
+  } finally {
+    await check('test records are removed', cleanUp);
+    await client.close().catch(() => {});
+    listener?.closeAllConnections();
+    listener?.close();
+  }
+})()
+  .catch((err) => { failed += 1; log.fail('check stopped', { reason: err.message }); })
+  .finally(async () => {
+    console.log('');
+    await disconnect().catch(() => {});
+    (failed ? log.fail : log.ok)(`${passed} passed, ${failed} failed`);
+    process.exitCode = failed ? 1 : 0;
+  });

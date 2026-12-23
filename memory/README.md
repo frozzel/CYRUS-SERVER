@@ -16,6 +16,12 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 3. Run `npm run memory:check` (connection and data checks), then `npm run memory:check:services` (a made-up conversation, start to finish). Both remove their test records.
 
+## MCP endpoint
+
+`POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
+
+Tools: `find_contact`, `log_event`, `save_follow_up`, `start_inbox_run`, `finish_inbox_run`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+
 ## Calendar
 
 Follow-ups appear on a Google Calendar through a service account. Without these two settings, follow-ups still save and the calendar is skipped.

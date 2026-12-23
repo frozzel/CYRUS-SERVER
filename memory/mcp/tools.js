@@ -1,0 +1,101 @@
+// The tools an AI assistant sees. Each one checks its input and calls the
+// shared logic in memory/services; no rules live here.
+const { SOURCES, CHANNELS } = require('../models/fields');
+
+const text = (description, extra) => ({ type: 'string', description, ...extra });
+const count = (description) => ({ type: 'integer', description });
+const object = (properties, required = [], description) => ({ type: 'object', properties, required, additionalProperties: false, ...(description && { description }) });
+
+const skill = text('Which skill or chat is calling, e.g. "job-inbox"');
+const opportunityId = text('Opportunity id from find_contact, e.g. "toast-onboarding-iii"');
+const contactId = text('Contact id from find_contact, e.g. "jake-kleiner"');
+const when = (what) => text(`${what}, ISO 8601 with time zone, e.g. 2026-12-28T09:15:00-05:00`);
+const sourceResult = object({
+  reached: { type: 'boolean', description: 'False if this source could not be opened' },
+  handledThrough: when('Time of the last message handled. Leave out if everything up to the start of the run was read'),
+  read: count('Messages read'), saved: count('Messages saved'), ignored: count('Messages ignored'),
+  problem: text('Why it was skipped or incomplete')
+}, ['reached']);
+
+const TOOLS = [
+  {
+    name: 'find_contact',
+    title: 'Find a contact',
+    description: 'Look up a person by email, name or company. Returns their opportunities, last events and open follow-ups. Use it before log_event to get the ids.',
+    readOnly: true,
+    inputSchema: object({ email: text('Email address (the surest match)'), name: text('Full name'), company: text('Company or agency') }),
+    run: (services, input) => services.findContact(input)
+  },
+  {
+    name: 'log_event',
+    title: 'Save an event',
+    description: 'Save one message, call, application, interview, decision, post or note. Safe to repeat: the same message is never saved twice. A sender who is not known yet is added. A real reply (direction "in", triage "act_on") closes the follow-up that was waiting for it, and a sent message (direction "out") closes a reminder to send one.',
+    inputSchema: object({
+      source: text('Where it came from', { enum: SOURCES.filter((s) => s !== 'import') }),
+      sourceId: text('The message id from Gmail or Mail, or for "manual" a short unique id such as "2026-12-28-toast-call". Leave out for LinkedIn'),
+      threadId: text('Thread or conversation id'),
+      at: when('When it happened'),
+      kind: text('What it is', { enum: ['message', 'call', 'application', 'interview', 'decision', 'post', 'note'] }),
+      channel: text('How', { enum: CHANNELS }),
+      direction: text('"in" if Dennis received it, "out" if he sent it', { enum: ['in', 'out'] }),
+      triage: text('"act_on" needs him; "fyi" is information such as an automatic confirmation', { enum: ['act_on', 'fyi'] }),
+      contactId,
+      contact: object({
+        name: text('Full name'), email: text('Email address'), company: text('Company or agency'),
+        title: text('Job title'), linkedinUrl: text('LinkedIn profile link')
+      }, ['name'], 'The person, if there is no contactId yet'),
+      opportunityId,
+      summary: text('One to three sentences in your own words, never the full message. No passwords, codes, Social Security, card or bank numbers'),
+      messageText: text('LinkedIn only: the exact message text, used to recognize it later. It is not stored'),
+      link: text('Link to the original'),
+      draft: object({
+        where: text('Where the reply draft is', { enum: ['gmail', 'mail', 'report'] }),
+        status: text('Its state', { enum: ['saved', 'sent', 'dropped'] })
+      }, [], 'The reply draft, if one was written'),
+      redFlags: { type: 'array', items: text('One warning sign'), description: 'Signs of a scam or a poor recruiter' },
+      skill
+    }, ['source', 'at', 'kind', 'summary']),
+    run: async (services, { skill: loggedBy = 'chat', ...input }) => {
+      const { saved, draftUpdated, event, closedFollowUps } = await services.logEvent({ ...input, loggedBy });
+      return { saved, draftUpdated, eventId: event.id, contactId: event.contactId, opportunityId: event.opportunityId, closedFollowUps };
+    }
+  },
+  {
+    name: 'save_follow_up',
+    title: 'Set or close a follow-up',
+    description: 'Set, move, repeat or close a follow-up. The Google Calendar event is handled for you, so never create one yourself. Each person and opportunity has at most one open follow-up. Actions: "set" adds it or moves the open one; "again" means there was still no answer: the first time, it moves the follow-up to a second try on the date you give; the next time, it closes it and marks the opportunity stalled; "done" and "drop" close it. Dates land at 10 AM Eastern on a working day.',
+    inputSchema: object({
+      action: text('Default "set"', { enum: ['set', 'again', 'done', 'drop'] }),
+      opportunityId, contactId,
+      what: text('What to do, e.g. "No word on the application? Message Jake Kleiner". Needed when setting a new one'),
+      inWorkingDays: count('Due in this many working days (1 to 60)'),
+      dueAt: when('Due date, instead of inWorkingDays'),
+      exactTime: { type: 'boolean', description: 'Keep the exact time in dueAt' },
+      closesOn: text('What ends it: "reply" (default) when they answer, "sent" when Dennis sends something, "manual" only by hand', { enum: ['reply', 'sent', 'manual'] }),
+      skill
+    }),
+    run: async (services, { skill: createdBy = 'chat', ...input }) => {
+      const { result, followUp, calendar } = await services.saveFollowUp({ ...input, createdBy });
+      return { result, calendar, followUp: followUp && { id: followUp.id, what: followUp.what, dueAt: followUp.dueAt, attempt: followUp.attempt, status: followUp.status } };
+    }
+  },
+  {
+    name: 'start_inbox_run',
+    title: 'Start an inbox check',
+    description: 'Call once at the start of an inbox check. Returns when to start reading each source (since), follow-ups that are due, and applications missing a resume or job description. If alreadyRunning is true, stop: another check is under way.',
+    inputSchema: object({}),
+    run: (services) => services.startInboxRun()
+  },
+  {
+    name: 'finish_inbox_run',
+    title: 'Finish an inbox check',
+    description: 'Call once at the end, after everything is saved. Report every source, including any that could not be reached, so the next check picks up where each one left off.',
+    inputSchema: object({
+      runId: text('The runId from start_inbox_run'),
+      results: object({ gmail: sourceResult, icloud: sourceResult, linkedin: sourceResult }, [], 'One entry for each source')
+    }, ['runId', 'results']),
+    run: (services, input) => services.finishInboxRun(input)
+  }
+];
+
+module.exports = { TOOLS };

@@ -15,6 +15,7 @@
     "memory:check:calendar": "node memory/scripts/check-calendar.js",
     "memory:check:documents": "node memory/scripts/check-documents.js",
     "memory:check:data": "node memory/scripts/check-data.js",
+    "memory:check:mcp": "node memory/scripts/check-mcp.js",
     "memory:import": "node memory/scripts/import-tracker.js"
   },
   "keywords": [

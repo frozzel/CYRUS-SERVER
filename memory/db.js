@@ -5,6 +5,8 @@ const { getConfig } = require('./config');
 const log = require('./log');
 
 const connection = mongoose.createConnection();
+// Without a listener, a dropped connection could stop the whole server, Arwin included.
+connection.on('error', (err) => log.fail('database connection problem', { reason: err.message }));
 
 let opening = null;
 

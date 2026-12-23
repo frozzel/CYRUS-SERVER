@@ -46,6 +46,10 @@ if (process.env.SQUARE_ROUTES_ENABLED === 'true') {
 }
 // MCP endpoint — open CORS so any agent builder can connect
 app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpRouter);
+// Job search memory (memory/README.md): its own key and database. Off unless JOB_MEMORY_KEY is set
+if (process.env.JOB_MEMORY_KEY) {
+  app.use('/memory/mcp', require('./memory/mcp/route.js').createRouter());
+}
 
 
 /////////////////////////// start server ///////////////////////////

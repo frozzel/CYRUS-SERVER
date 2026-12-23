@@ -61,3 +61,40 @@ test('mcp: input is checked before it reaches the database', () => {
   assert.throws(() => validate(schema('log_event'), { source: 'import', at: 'x', kind: 'note', summary: 'x' }), /source must be one of/);
   validate(schema('finish_inbox_run'), { runId: 'x', results: { gmail: { reached: true, read: 3 } } });
 });
+
+test('mcp: the desktop version starts, lists the tools and keeps logs out of the protocol', async () => {
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+  const client = new Client({ name: 'test', version: '1' });
+  const problems = [];
+  client.onerror = (err) => problems.push(err.message); // a log line on stdout would end up here
+  await client.connect(new StdioClientTransport({
+    command: process.execPath, args: [require('path').join(__dirname, '..', 'memory', 'mcp', 'stdio.js')],
+    env: { ...process.env, MEMORY_LOG: 'debug' }, stderr: 'ignore'
+  }));
+  try {
+    assert.equal((await client.listTools()).tools.length, 5);
+    const answer = await client.callTool({ name: 'find_contact', arguments: { email: 1 } }); // refused before the database
+    assert.match(answer.content[0].text, /email must be text/);
+  } finally { await client.close(); }
+  assert.deepEqual(problems, []);
+});
+
+test('mcp: connecting the desktop app keeps its other settings', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'claude-'));
+  const file = path.join(dir, 'claude_desktop_config.json');
+  const run = () => require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'memory', 'scripts', 'connect-desktop.js')], { env: { ...process.env, CLAUDE_CONFIG: file } });
+  const original = { theme: 'dark', mcpServers: { mail: { command: 'x' } } };
+  fs.writeFileSync(file, JSON.stringify(original));
+  assert.equal(run().status, 0);
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.equal(saved.theme, 'dark');
+  assert.deepEqual(saved.mcpServers.mail, { command: 'x' });
+  assert.ok(fs.existsSync(saved.mcpServers['job-memory'].args[0]));
+  fs.writeFileSync(file, '{ broken');
+  assert.equal(run().status, 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
+  fs.rmSync(dir, { recursive: true });
+});

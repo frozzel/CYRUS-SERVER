@@ -22,6 +22,10 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 Tools: `find_contact`, `log_event`, `save_follow_up`, `start_inbox_run`, `finish_inbox_run`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
+## Claude desktop app
+
+The same tools work through the Claude desktop app on this Mac, with nothing online: quit the app, run `npm run memory:connect`, and open it again. The app starts `memory/mcp/stdio.js` by itself.
+
 ## Calendar
 
 Follow-ups appear on a Google Calendar through a service account. Without these two settings, follow-ups still save and the calendar is skipped.

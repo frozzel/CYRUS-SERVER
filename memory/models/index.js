@@ -68,6 +68,11 @@ const eventSchema = new Schema({
     status: { type: String, enum: ['saved', 'sent', 'dropped'] }
   },
   redFlags: [safeText(200)],
+  trackerRow: { // imported events only: the Sheet's cells exactly as written (notes are in summary)
+    type: new Schema(Object.fromEntries(['date', 'employer', 'addressPhone', 'newOrFollowUp', 'jobTitle', 'method',
+      'contactPerson', 'contactInfo', 'status', 'resumeVersion', 'loggedInMyUI'].map((cell) => [cell, safeText(1000)])),
+    { _id: false, strict: 'throw' })
+  },
   loggedBy: { type: String, required: true, maxlength: 60 }
 }, schemaOptions);
 eventSchema.index({ source: 1, sourceId: 1 }, { unique: true }); // the same message is never saved twice

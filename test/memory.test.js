@@ -92,11 +92,13 @@ test('secrets are refused, and ordinary job details are not', async () => {
   assert.match(findSecret('card 4111 1111 1111 1111'), /card number/);
   assert.match(findSecret(`use ${URI}`), /database password/);
   for (const fine of [
-    'Call 404-555-0123 on 2026-12-23', 'LinkedIn job 4499572428', 'Req #6539726, $55-65/hr',
+    'Call 404-555-0123 on 2026-12-23', 'LinkedIn job 4499572428', 'Req #6539726, $55-65/hr', 'reqId 5001234977406',
     'https://www.linkedin.com/feed/update/urn:li:activity:7541231631546601472/'
   ]) assert.equal(findSecret(fine), null, fine);
   const doc = new Event(event({ summary: 'His SSN is 123-45-6789' }));
   await assert.rejects(doc.validate(), (err) => /Social Security/.test(err.message) && !/6789/.test(err.message));
+  const row = new Event(event({ trackerRow: { contactInfo: 'card 4111 1111 1111 1111' } }));
+  await assert.rejects(row.validate(), (err) => /a card number/.test(err.message) && !/1111/.test(err.message));
 });
 
 test('follow-ups for the same opportunity and person share one subject', async () => {

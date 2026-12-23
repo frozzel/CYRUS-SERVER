@@ -141,3 +141,6 @@ dist
 
 # Generated speech audio (created at runtime)
 public/
+
+# Personal job search data for memory/scripts/import-tracker.js
+/memory/private/

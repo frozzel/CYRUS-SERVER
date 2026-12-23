@@ -27,6 +27,10 @@ Share the calendar with the service account's email address (*Make changes to ev
 
 Test it with `npm run memory:check:calendar`.
 
+## Importing the tracker
+
+`npm run memory:import` shows what would be imported and changes nothing. Add `-- --notes` to read every note, `-- --notes toast` for one company, or `-- --save` to save it. The data is in `memory/private/tracker.json`, which git ignores. Running it again adds nothing twice, and once the inbox check is live it leaves existing records alone.
+
 ## Logs
 
 | `MEMORY_LOG` | Shows | Use it |

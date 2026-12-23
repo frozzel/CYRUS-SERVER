@@ -28,7 +28,9 @@ function findSecret(text) {
   if (/\b(password|passcode)\s*(is|:|=)\s*\S+/i.test(value)) return 'a password';
   // Card numbers start with 3-6; longer digit runs (LinkedIn ids) and links are ignored.
   const cards = value.replace(/https?:\/\/\S+/g, ' ').match(/(?<![\d-])[3-6]\d{3}(?:[ -]?\d){9,12}(?![\d-])/g) || [];
-  if (cards.some((c) => passesLuhn(c.replace(/\D/g, '')))) return 'a card number';
+  // 13-digit cards all start with 4; other 13-digit numbers are usually job or requisition ids.
+  const isCard = (digits) => (digits.length > 13 || digits[0] === '4') && passesLuhn(digits);
+  if (cards.some((c) => isCard(c.replace(/\D/g, '')))) return 'a card number';
   return null;
 }
 
@@ -37,9 +39,10 @@ const safeText = (maxlength, extra = {}) => ({
   type: String,
   trim: true,
   maxlength: [maxlength, `Text is longer than ${maxlength} characters`],
-  validate: {
-    validator: (v) => !findSecret(v),
-    message: (props) => `Not saved: the text looks like it contains ${findSecret(props.value)}`
+  validate: (value) => {
+    const secret = findSecret(value);
+    if (secret) throw new Error(`Not saved: the text looks like it contains ${secret}`);
+    return true;
   },
   ...extra
 });

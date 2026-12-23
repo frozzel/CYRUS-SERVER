@@ -1,5 +1,6 @@
 const { InboxRun } = require('../models');
 const log = require('../log');
+const { missingDocuments } = require('./documents');
 const { dueFollowUps, retryCalendar } = require('./followUps');
 const { MemoryError } = require('./errors');
 
@@ -38,7 +39,8 @@ async function startInboxRun() {
   const [run, followUpsDue] = [await InboxRun.create({ startedAt: now }), await dueFollowUps(now)];
   log.step('inbox run started', { run: run.id, followUpsDue: followUpsDue.length });
   for (const source of SOURCES) log.step(`read ${source}`, { since: since[source] });
-  return { alreadyRunning: false, runId: run.id, startedAt: now, since, followUpsDue };
+  // Repeated in every report until the files are saved.
+  return { alreadyRunning: false, runId: run.id, startedAt: now, since, followUpsDue, missingDocuments: await missingDocuments() };
 }
 
 // results: { gmail: { reached, read, saved, ignored, handledThrough?, problem? }, ... }

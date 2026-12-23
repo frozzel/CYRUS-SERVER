@@ -1,8 +1,9 @@
 // The shared logic. MCP tools and the future dashboard both call these.
 const { findContact } = require('./contacts');
 const { logEvent } = require('./events');
+const { missingDocuments } = require('./documents');
 const { saveFollowUp } = require('./followUps');
 const { startInboxRun, finishInboxRun } = require('./inboxRuns');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, MemoryError };

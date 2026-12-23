@@ -13,6 +13,7 @@
     "memory:check": "node memory/scripts/check.js",
     "memory:check:services": "node memory/scripts/check-services.js",
     "memory:check:calendar": "node memory/scripts/check-calendar.js",
+    "memory:check:documents": "node memory/scripts/check-documents.js",
     "memory:import": "node memory/scripts/import-tracker.js"
   },
   "keywords": [

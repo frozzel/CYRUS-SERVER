@@ -48,3 +48,13 @@ test('input problems are caught before the database is used', async () => {
   await assert.rejects(logEvent({ source: 'gmail', sourceId: 'x', kind: 'message', at: '2099-01-01' }), /in the future/);
   await assert.rejects(logEvent({ source: 'linkedin', at: new Date() }), /contact\.name and messageText/);
 });
+
+test('an open application without its resume or job description is flagged', () => {
+  const { missingFrom } = require('../memory/services/documents');
+  const url = 'https://drive.google.com/file/d/x/view';
+  assert.deepEqual(missingFrom({ status: 'applied' }), ['resume', 'job description']);
+  assert.deepEqual(missingFrom({ status: 'interview', appliedAt: new Date(), resume: { version: 'Tech' }, jobDescription: 'x' }), ['resume']);
+  assert.deepEqual(missingFrom({ status: 'applied', resume: { version: 'Tech', url }, jobDescription: 'x' }), []);
+  assert.deepEqual(missingFrom({ status: 'inquiry' }), [], 'nothing was sent');
+  assert.deepEqual(missingFrom({ status: 'not_selected', appliedAt: new Date() }), [], 'closed');
+});

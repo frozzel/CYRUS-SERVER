@@ -1,6 +1,7 @@
 const { FollowUp, Opportunity, Contact } = require('../models');
 const log = require('../log');
 const { onWorkingDay, workingDaysFrom } = require('./dates');
+const { getCalendar } = require('./calendar');
 const { MemoryError, isDuplicate } = require('./errors');
 
 const MAX_ATTEMPTS = 2;
@@ -19,11 +20,44 @@ function dueDate({ dueAt, inWorkingDays, exactTime }) {
 
 const subjectOf = ({ opportunityId, contactId }) => `${opportunityId || ''}|${contactId || ''}`;
 
+// Makes the calendar match one follow-up. The follow-up is already saved, so a
+// calendar problem is noted and retried at the next inbox run, never lost.
+async function syncCalendar(followUp) {
+  try {
+    const calendar = getCalendar();
+    if (!calendar) return 'off';
+    if (followUp.status === 'open') {
+      const [opportunity, contact] = await Promise.all([
+        followUp.opportunityId ? Opportunity.findById(followUp.opportunityId).select('company role').lean() : null,
+        followUp.contactId ? Contact.findById(followUp.contactId).select('name title company').lean() : null
+      ]);
+      followUp.calendarEventId = await calendar.show(followUp, { opportunity, contact });
+    } else if (followUp.calendarEventId || followUp.calendarPending) {
+      await calendar.remove(followUp);
+      followUp.calendarEventId = undefined;
+    }
+    followUp.calendarPending = false;
+    await followUp.save();
+    log.ok(followUp.status === 'open' ? 'calendar event in place' : 'calendar event removed', { id: followUp.id });
+    return 'ok';
+  } catch (err) {
+    await FollowUp.updateOne({ _id: followUp._id }, { calendarPending: true });
+    log.warn('calendar not updated, will retry', { id: followUp.id, reason: err.message });
+    return 'pending';
+  }
+}
+
+async function retryCalendar() {
+  if (!await FollowUp.exists({ calendarPending: true })) return;
+  for (const followUp of await FollowUp.find({ calendarPending: true }).limit(50)) await syncCalendar(followUp);
+}
+
 async function close(followUp, status, reason) {
   followUp.status = status;
   followUp.closedAt = new Date();
   await followUp.save();
   log.ok('follow-up closed', { id: followUp.id, as: status, because: reason });
+  await syncCalendar(followUp);
   return followUp;
 }
 
@@ -64,17 +98,18 @@ async function saveFollowUp({ action = 'set', opportunityId, contactId, what, cl
     if (closesOn) open.closesOn = closesOn;
     await open.save();
     log.ok('follow-up moved', { id: open.id, due: dueAt, attempt: open.attempt });
-    return { result: 'moved', followUp: open };
+    return { result: 'moved', followUp: open, calendar: await syncCalendar(open) };
   }
+  let followUp;
   try {
-    const followUp = await FollowUp.create({ opportunityId, contactId, what, closesOn, createdBy, dueAt });
+    followUp = await FollowUp.create({ opportunityId, contactId, what, closesOn, createdBy, dueAt });
     log.ok('follow-up set', { id: followUp.id, due: dueAt });
     log.detail('follow-up', { opportunity: opportunityId, contact: contactId, what });
-    return { result: 'set', followUp };
   } catch (err) {
     if (!isDuplicate(err)) throw err;
     throw new MemoryError('Another follow-up for this was saved at the same moment. Try again.');
   }
+  return { result: 'set', followUp, calendar: await syncCalendar(followUp) };
 }
 
 // A real reply ends what was waiting for one; a sent message ends "you still need to send this".
@@ -91,4 +126,4 @@ async function closeAnswered({ direction, opportunityId, contactId, at }) {
 const dueFollowUps = (before = new Date()) =>
   FollowUp.find({ status: 'open', dueAt: { $lte: before } }).sort({ dueAt: 1 }).limit(50).lean();
 
-module.exports = { saveFollowUp, closeAnswered, dueFollowUps };
+module.exports = { saveFollowUp, closeAnswered, dueFollowUps, retryCalendar };

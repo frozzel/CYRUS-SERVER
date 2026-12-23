@@ -88,6 +88,7 @@ const followUpSchema = new Schema({
   status: { type: String, enum: ['open', 'done', 'dropped'], default: 'open' },
   closedAt: Date,
   calendarEventId: { type: String, maxlength: 200 },
+  calendarPending: { type: Boolean, default: false }, // the calendar still has to catch up
   createdBy: { type: String, required: true, maxlength: 60 }
 }, schemaOptions);
 // Only one open follow-up per person and opportunity.

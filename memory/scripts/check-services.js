@@ -1,6 +1,8 @@
 // Live test for step 1c:  npm run memory:check:services
 // Plays out a made-up recruiter conversation in job_memory, then removes it.
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env'), quiet: true });
+delete process.env.JOB_CALENDAR_KEY; // the calendar has its own check
+delete process.env.JOB_CALENDAR_ID;
 const log = require('../log');
 const { connect, disconnect } = require('../db');
 const { Contact, Opportunity, Event, FollowUp, InboxRun } = require('../models');

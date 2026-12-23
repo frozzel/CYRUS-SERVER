@@ -16,6 +16,17 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 3. Run `npm run memory:check` (connection and data checks), then `npm run memory:check:services` (a made-up conversation, start to finish). Both remove their test records.
 
+## Calendar
+
+Follow-ups appear on a Google Calendar through a service account. Without these two settings, follow-ups still save and the calendar is skipped.
+
+- `JOB_CALENDAR_KEY` is the service account's JSON key file, base64-encoded onto one line
+- `JOB_CALENDAR_ID` is the calendar's id, found in its settings under *Integrate calendar*
+
+Share the calendar with the service account's email address (*Make changes to events*). Alerts come from **your** default notification for that calendar, because Google keeps reminders separate for each person.
+
+Test it with `npm run memory:check:calendar`.
+
 ## Logs
 
 | `MEMORY_LOG` | Shows | Use it |

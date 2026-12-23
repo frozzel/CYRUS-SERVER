@@ -1,6 +1,6 @@
 const { InboxRun } = require('../models');
 const log = require('../log');
-const { dueFollowUps } = require('./followUps');
+const { dueFollowUps, retryCalendar } = require('./followUps');
 const { MemoryError } = require('./errors');
 
 const SOURCES = ['gmail', 'icloud', 'linkedin'];
@@ -32,6 +32,7 @@ async function startInboxRun() {
     log.warn('another inbox run is still going', { run: running._id });
     return { alreadyRunning: true, runId: String(running._id), startedAt: running.startedAt };
   }
+  await retryCalendar();
   const since = {};
   for (const source of SOURCES) since[source] = startFrom(await lastHandled(source), now);
   const [run, followUpsDue] = [await InboxRun.create({ startedAt: now }), await dueFollowUps(now)];

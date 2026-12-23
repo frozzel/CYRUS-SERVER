@@ -11,7 +11,8 @@
     "rag:ingest": "node scripts/ingest.js",
     "menu:seed": "node scripts/seedMenu.js",
     "memory:check": "node memory/scripts/check.js",
-    "memory:check:services": "node memory/scripts/check-services.js"
+    "memory:check:services": "node memory/scripts/check-services.js",
+    "memory:check:calendar": "node memory/scripts/check-calendar.js"
   },
   "keywords": [
     "ai",

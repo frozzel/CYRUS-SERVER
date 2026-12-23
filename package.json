@@ -9,7 +9,9 @@
     "dev": "nodemon server.js",
     "mcp": "node mcp/hubspot-mcp.js",
     "rag:ingest": "node scripts/ingest.js",
-    "menu:seed": "node scripts/seedMenu.js"
+    "menu:seed": "node scripts/seedMenu.js",
+    "memory:check": "node memory/scripts/check.js",
+    "memory:check:services": "node memory/scripts/check-services.js"
   },
   "keywords": [
     "ai",

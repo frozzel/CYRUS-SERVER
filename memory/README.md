@@ -1,0 +1,37 @@
+# Job memory
+
+A private record of my job search (contacts, opportunities, messages, follow-ups) that AI tools and a future dashboard can share. It is separate from Arwin: its own database (`job_memory`), login and connection.
+
+## Set up
+
+1. In Atlas, create a database user `job_memory_app` with `readWrite` on `job_memory` only.
+2. Add these lines to `.env` (never commit it):
+
+   ```
+   JOB_MEMORY_URI=mongodb+srv://job_memory_app:PASSWORD@YOUR-CLUSTER.mongodb.net/?retryWrites=true&w=majority
+   MEMORY_LOG=debug
+   ```
+
+   If the password has symbols in it, URL-encode them.
+
+3. Run `npm run memory:check` (connection and data checks), then `npm run memory:check:services` (a made-up conversation, start to finish). Both remove their test records.
+
+## Logs
+
+| `MEMORY_LOG` | Shows | Use it |
+| --- | --- | --- |
+| `debug` | Everything, including names and summaries | On your own computer |
+| `info` (default) | What happened, with counts and ids | On the live server |
+| `off` | Nothing | |
+
+Passwords, keys and email addresses are masked at every level.
+
+## Layout
+
+- `config.js` settings, and a check that Arwin's login isn't used here
+- `db.js` the connection
+- `log.js` console logs
+- `models/` data shapes and checks
+- `services/` the shared logic: contacts, events, follow-ups, inbox runs
+- `scripts/` live tests
+- `mcp/` and `api/` come in later steps

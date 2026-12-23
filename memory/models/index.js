@@ -1,0 +1,136 @@
+// Data shapes for the job_memory database. See the build map for how each
+// tracker column gets here.
+const { Schema } = require('mongoose');
+const { connection } = require('../db');
+const log = require('../log');
+const { STATUSES, SOURCES, CHANNELS, WORK_MODES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
+
+// A person.
+const contactSchema = new Schema({
+  _id: slugId,
+  name: safeText(120, { required: true }),
+  company: safeText(120),
+  title: safeText(200),
+  emails: [{ type: String, lowercase: true, trim: true, match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Not a valid email address'] }],
+  phone: safeText(40),
+  linkedinUrl: safeText(300),
+  connection: { type: String, enum: ['none', 'pending', 'connected'], default: 'none' },
+  flagged: { type: Boolean, default: false }, // likely scam
+  lastContactAt: Date,
+  notes: safeText(2000)
+}, schemaOptions);
+contactSchema.index({ emails: 1 });
+contactSchema.index({ company: 1 });
+
+// One job or recruiter conversation. Its history lives in events.
+const opportunitySchema = new Schema({
+  _id: slugId,
+  company: safeText(150, { required: true }),
+  via: safeText(150), // agency
+  role: safeText(200),
+  reqId: safeText(60),
+  status: { type: String, enum: STATUSES, required: true },
+  statusNote: safeText(200), // the tracker's original wording
+  location: safeText(200),
+  workMode: { type: String, enum: WORK_MODES },
+  pay: safeText(150),
+  postingUrl: safeText(500),
+  contactIds: [slugRef],
+  resume: { version: safeText(120), url: safeText(500) },
+  coverLetterUrl: safeText(500),
+  jobDescription: safeText(20000),
+  firstContactAt: Date,
+  appliedAt: Date,
+  ui: { // Georgia unemployment
+    countsAsContact: { type: Boolean, default: true },
+    loggedInMyUI: { type: Boolean, default: false }
+  }
+}, schemaOptions);
+opportunitySchema.index({ status: 1, updatedAt: -1 });
+opportunitySchema.index({ company: 1 });
+
+// Something that happened: a message, call, application or decision.
+const eventSchema = new Schema({
+  source: { type: String, enum: SOURCES, required: true },
+  sourceId: { type: String, required: true, maxlength: 300 },
+  threadId: { type: String, maxlength: 300 },
+  at: { type: Date, required: true },
+  kind: { type: String, enum: ['message', 'call', 'application', 'interview', 'decision', 'post', 'note'], required: true },
+  channel: { type: String, enum: CHANNELS },
+  direction: { type: String, enum: ['in', 'out'] },
+  triage: { type: String, enum: ['act_on', 'fyi'] },
+  contactId: slugRef,
+  opportunityId: slugRef,
+  summary: safeText(1000, { required: true }), // never the full email
+  link: safeText(500),
+  draft: {
+    where: { type: String, enum: ['gmail', 'mail', 'report'] },
+    status: { type: String, enum: ['saved', 'sent', 'dropped'] }
+  },
+  redFlags: [safeText(200)],
+  loggedBy: { type: String, required: true, maxlength: 60 }
+}, schemaOptions);
+eventSchema.index({ source: 1, sourceId: 1 }, { unique: true }); // the same message is never saved twice
+eventSchema.index({ opportunityId: 1, at: -1 });
+eventSchema.index({ contactId: 1, at: -1 });
+eventSchema.index({ at: -1 });
+
+// Something to chase. The calendar shows it; this record is the truth.
+const followUpSchema = new Schema({
+  // Who and what it is about, e.g. "toast-onboarding-iii|jake-kleiner".
+  subject: { type: String, required: true, maxlength: 210 },
+  opportunityId: slugRef,
+  contactId: slugRef,
+  what: safeText(300, { required: true }),
+  dueAt: { type: Date, required: true },
+  attempt: { type: Number, min: 1, max: 2, default: 1 },
+  closesOn: { type: String, enum: ['reply', 'sent', 'manual'], default: 'reply' }, // what ends it
+  status: { type: String, enum: ['open', 'done', 'dropped'], default: 'open' },
+  closedAt: Date,
+  calendarEventId: { type: String, maxlength: 200 },
+  createdBy: { type: String, required: true, maxlength: 60 }
+}, schemaOptions);
+// Only one open follow-up per person and opportunity.
+followUpSchema.index({ subject: 1 }, { unique: true, partialFilterExpression: { status: 'open' } });
+followUpSchema.index({ status: 1, dueAt: 1 });
+followUpSchema.pre('validate', function setSubject() {
+  if (!this.opportunityId && !this.contactId) {
+    this.invalidate('opportunityId', 'A follow-up needs an opportunity or a contact');
+    return;
+  }
+  this.subject = `${this.opportunityId || ''}|${this.contactId || ''}`;
+});
+
+// One inbox check: what was reached, and where each source left off.
+const sourceResult = new Schema({
+  reached: { type: Boolean, required: true },
+  handledThrough: Date, // the next run starts here
+  read: { type: Number, min: 0, default: 0 },
+  saved: { type: Number, min: 0, default: 0 },
+  ignored: { type: Number, min: 0, default: 0 },
+  problem: safeText(300)
+}, { _id: false, strict: 'throw' });
+const inboxRunSchema = new Schema({
+  startedAt: { type: Date, required: true },
+  finishedAt: Date,
+  status: { type: String, enum: ['running', 'done', 'failed'], default: 'running' },
+  sources: { gmail: sourceResult, icloud: sourceResult, linkedin: sourceResult }
+}, schemaOptions);
+inboxRunSchema.index({ startedAt: -1 });
+
+const models = {
+  Contact: connection.model('Contact', contactSchema, 'contacts'),
+  Opportunity: connection.model('Opportunity', opportunitySchema, 'opportunities'),
+  Event: connection.model('Event', eventSchema, 'events'),
+  FollowUp: connection.model('FollowUp', followUpSchema, 'follow_ups'),
+  InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs')
+};
+
+async function ensureIndexes() {
+  for (const model of Object.values(models)) {
+    await model.createIndexes();
+    log.ok('collection ready', { name: model.collection.name, indexes: model.schema.indexes().length + 1 });
+  }
+}
+
+module.exports = { ...models, ensureIndexes };

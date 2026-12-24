@@ -117,3 +117,13 @@ test('an export opens safely in a spreadsheet', () => {
   const { toCsv } = require('../memory/scripts/export');
   assert.equal(toCsv([{ a: 'x, "y"', b: '=1+1' }, { a: null, c: ['z'] }]), '\ufeffa,b,c\r\n"x, ""y""",\'=1+1,\r\n,,"[""z""]"\r\n');
 });
+
+test('a profile edit must match exactly once, or nothing changes', () => {
+  const { applyEdits } = require('../memory/services/profile');
+  const text = 'Lives in Marietta.\nPay: $99K. Again: $99K.';
+  assert.equal(applyEdits(text, [{ find: 'Marietta', replace: 'Woodstock' }, { find: 'Lives in Woodstock', replace: 'Home: Woodstock $&' }]), 'Home: Woodstock $&.\nPay: $99K. Again: $99K.');
+  assert.equal(applyEdits(text, [{ find: ' Again: $99K.', replace: '' }]), 'Lives in Marietta.\nPay: $99K.');
+  assert.throws(() => applyEdits(text, [{ find: '$99K', replace: '$100K' }]), /Found 2 times/);
+  assert.throws(() => applyEdits(text, [{ find: 'Atlanta', replace: 'x' }]), /Not found/);
+  assert.throws(() => applyEdits(text, [{ find: '', replace: 'x' }]), /needs "find"/);
+});

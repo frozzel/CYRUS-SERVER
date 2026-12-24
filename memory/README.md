@@ -20,7 +20,7 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `log_event`, `save_follow_up`, `get_briefing`, `get_opportunity`, `save_opportunity`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Claude desktop app
 
@@ -36,6 +36,14 @@ Follow-ups appear on a Google Calendar through a service account. Without these 
 Share the calendar with the service account's email address (*Make changes to events*). Alerts come from **your** default notification for that calendar, because Google keeps reminders separate for each person.
 
 Test it with `npm run memory:check:calendar`.
+
+## Career profile
+
+The facts every resume, letter and answer must agree with. The database holds the master copy. `get_profile` reads it, and `update_profile` corrects a fact. The last 20 versions are kept.
+
+- `npm run memory:profile` shows it
+- `npm run memory:profile -- --edit` writes it to `memory/private/profile.md`, to change by hand
+- `npm run memory:profile -- --load` saves that file back
 
 ## Documents
 

@@ -117,6 +117,13 @@ async function cleanUp() {
       expect(!several.found && several.choices.length === 2, 'It should ask which of the two test jobs is meant');
       expect((await call('get_opportunity', { company: 'zz mcp test', role: 'applied' })).job?.opportunityId === appliedJob, 'It did not find the job by company and role');
     });
+    await check('get_profile brings back the career profile', async () => {
+      const { profile } = await call('get_profile');
+      expect(profile.includes('Work history') && profile.includes('Never say'), 'Sections are missing');
+      // The real profile is never changed here: an edit that doesn't fit has to be refused.
+      const refused = await call('update_profile', { edits: [{ find: 'zz words that are not there', replace: 'x' }] }).then(() => 'it was allowed', (err) => err.message);
+      expect(/Not found/.test(refused) && (await call('get_profile')).profile === profile, `Wrong answer: ${refused}`);
+    });
     await check('get_briefing shows where everything stands', async () => {
       const args = { opportunityId: TAG, contactId, skill: TAG };
       await call('log_event', { ...about, source: 'gmail', sourceId: `${TAG}-3`, at: new Date(Date.now() - 30000).toISOString(), kind: 'message', channel: 'email', direction: 'in', triage: 'act_on', summary: 'Asks for a call' });

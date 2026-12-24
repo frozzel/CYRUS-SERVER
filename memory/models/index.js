@@ -153,15 +153,17 @@ const companySchema = new Schema({
 }, schemaOptions);
 companySchema.index({ name: 1 });
 
-// A file he reuses. Only base resumes so far; what was sent for a job is on the opportunity.
+// A file he reuses: base resumes, and the career profile (with its older versions). What was sent for a job is on the opportunity.
 const documentSchema = new Schema({
   _id: slugId,
-  kind: { type: String, enum: ['resume'], required: true },
+  kind: { type: String, enum: ['resume', 'profile'], required: true },
   name: safeText(120, { required: true }),
   useFor: safeText(500),
   leadWith: safeText(500),
   status: safeText(200),
-  url: safeText(500)
+  url: safeText(500),
+  text: safeText(40000),
+  history: { type: [new Schema({ text: String, savedAt: Date }, { _id: false })], default: undefined }
 }, schemaOptions);
 
 const models = {

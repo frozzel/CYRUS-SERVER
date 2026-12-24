@@ -32,6 +32,7 @@ const opportunitySchema = new Schema({
   status: { type: String, enum: STATUSES, required: true },
   statusNote: safeText(200), // the tracker's original wording
   location: safeText(200),
+  employerAddress: safeText(200), // street, city, state and zip, for unemployment reports
   workMode: { type: String, enum: WORK_MODES },
   pay: safeText(150),
   postingUrl: safeText(500),
@@ -124,12 +125,22 @@ const inboxRunSchema = new Schema({
 }, schemaOptions);
 inboxRunSchema.index({ startedAt: -1 });
 
+// A week reported to Georgia unemployment. The id is the Saturday it ends on.
+const day = { type: String, required: true, match: [/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'] };
+const uiFilingSchema = new Schema({
+  _id: day,
+  submittedOn: day,
+  confirmation: safeText(60, { required: true }),
+  opportunityIds: [slugRef]
+}, schemaOptions);
+
 const models = {
   Contact: connection.model('Contact', contactSchema, 'contacts'),
   Opportunity: connection.model('Opportunity', opportunitySchema, 'opportunities'),
   Event: connection.model('Event', eventSchema, 'events'),
   FollowUp: connection.model('FollowUp', followUpSchema, 'follow_ups'),
-  InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs')
+  InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs'),
+  UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings')
 };
 
 async function ensureIndexes() {

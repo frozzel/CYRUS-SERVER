@@ -7,7 +7,7 @@ const { isDeepStrictEqual } = require('util');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling } = require('../models');
 const { missingDocuments } = require('../services');
 const { getCalendar } = require('../services/calendar');
 
@@ -42,14 +42,16 @@ function compare(name, records, stored, idField) {
 (async () => {
   const data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
   await connect();
-  const [contacts, opportunities, events, followUps, runs] = await Promise.all(
-    [Contact, Opportunity, Event, FollowUp, InboxRun].map((Model) => Model.find().lean()));
+  const [contacts, opportunities, events, followUps, runs, uiFilings] = await Promise.all(
+    [Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling].map((Model) => Model.find().lean()));
   console.log('');
-  log.step('in the database', { contacts: contacts.length, opportunities: opportunities.length, events: events.length, followUps: followUps.length, inboxRuns: runs.length });
+  log.step('in the database', { contacts: contacts.length, opportunities: opportunities.length, events: events.length, followUps: followUps.length, inboxRuns: runs.length, uiFilings: uiFilings.length });
 
   compare('contacts', data.contacts, contacts, '_id');
   compare('opportunities', data.opportunities, opportunities, '_id');
   compare('events', data.events, events.filter((e) => e.source === 'import'), 'sourceId');
+
+  compare('unemployment weeks', data.uiFilings, uiFilings, '_id');
 
   const key = (f) => `${f.opportunityId || ''}|${f.contactId || ''}`;
   compare('follow-ups', data.followUps.map((f) => ({ ...f, subject: key(f), status: 'open' })), followUps.filter((f) => f.createdBy === BY), 'subject');

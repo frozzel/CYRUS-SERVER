@@ -95,6 +95,26 @@ const TOOLS = [
       results: object({ gmail: sourceResult, icloud: sourceResult, linkedin: sourceResult }, [], 'One entry for each source')
     }, ['runId', 'results']),
     run: (services, input) => services.finishInboxRun(input)
+  },
+  {
+    name: 'get_ui_week',
+    title: 'Get an unemployment week',
+    description: 'The employer contacts to report to Georgia unemployment (MyUI) for one Sunday-to-Saturday week, fitted to the form, with warnings if it is short of 3 new employers or 3 different days. Without a date, it returns the last week that is over. Compare it with the tracker Sheet before filing. Ask Dennis for anything listed as missing; never guess it. He signs in, certifies and submits himself.',
+    readOnly: true,
+    inputSchema: object({ date: text('Any day in the week, YYYY-MM-DD') }),
+    run: (services, input) => services.getUiWeek(input)
+  },
+  {
+    name: 'save_ui_filing',
+    title: 'Save an unemployment filing',
+    description: 'After Dennis has submitted the work search in MyUI and given you the confirmation number, save it and mark the contacts as reported. Never call it before he confirms that it was submitted.',
+    inputSchema: object({
+      weekEnding: text('The Saturday the week ended, YYYY-MM-DD'),
+      confirmation: text('The work search confirmation number from MyUI'),
+      submittedOn: text('Day it was submitted, YYYY-MM-DD. Default today'),
+      opportunityIds: { type: 'array', items: text('Opportunity id'), description: 'The contacts that were actually reported' }
+    }, ['weekEnding', 'confirmation', 'opportunityIds']),
+    run: (services, input) => services.saveUiFiling(input)
   }
 ];
 

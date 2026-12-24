@@ -4,13 +4,13 @@
 //   npm run memory:import -- --notes the same, with every note, contact and follow-up
 //   npm run memory:import -- --save  saves it
 // Safe to run again. Until the inbox check goes live the file wins; after that,
-// existing records are left alone and only missing ones are added.
+// existing records keep what they have, and only what is missing is added.
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, ensureIndexes } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, ensureIndexes } = require('../models');
 const { saveFollowUp } = require('../services');
 
 const FILE = path.join(__dirname, '..', 'private', 'tracker.json');
@@ -34,6 +34,7 @@ async function problemsIn(data) {
     for (const contactId of o.contactIds || []) refs({ contactId }, o._id);
   }
   for (const e of data.events) { await valid(Event, { ...e, source: 'import', loggedBy: BY }, e.sourceId); refs(e, e.sourceId); }
+  for (const u of data.uiFilings) { await valid(UiFiling, u, `week ${u._id}`); for (const opportunityId of u.opportunityIds) refs({ opportunityId }, `week ${u._id}`); }
   for (const f of data.followUps) { await valid(FollowUp, { ...f, createdBy: BY }, f.what); refs(f, f.what); }
   return problems;
 }
@@ -41,9 +42,9 @@ async function problemsIn(data) {
 async function put(Model, filter, record, fileWins) {
   const existing = await Model.findOne(filter);
   if (!existing) { await Model.create(record); return 'added'; }
-  if (!fileWins) return 'kept';
-  existing.set(record);
-  if (!existing.isModified()) return 'same';
+  if (fileWins) existing.set(record);
+  else for (const [field, value] of Object.entries(record)) if (existing[field] === undefined) existing.set(field, value);
+  if (!existing.isModified()) return fileWins ? 'same' : 'kept';
   await existing.save();
   return 'updated';
 }
@@ -52,7 +53,7 @@ async function save(data) {
   await connect();
   await ensureIndexes();
   const fileWins = !await InboxRun.exists({});
-  if (!fileWins) log.warn('the inbox check is live: existing records are kept as they are');
+  if (!fileWins) log.warn('the inbox check is live: existing records are kept, and only blanks are filled in');
   const importAll = async (name, Model, records, filterOf) => {
     const counts = { added: 0, updated: 0, same: 0, kept: 0 };
     for (const record of records) counts[await put(Model, filterOf(record), record, fileWins)] += 1;
@@ -62,6 +63,7 @@ async function save(data) {
   await importAll('contacts', Contact, data.contacts, byId);
   await importAll('opportunities', Opportunity, data.opportunities, byId);
   await importAll('events', Event, data.events.map((e) => ({ ...e, source: 'import', loggedBy: BY })), ({ source, sourceId }) => ({ source, sourceId }));
+  await importAll('unemployment weeks', UiFiling, data.uiFilings, byId);
 
   for (const followUp of data.followUps) {
     // Once imported, a follow-up lives in the database: never bring back a closed one.
@@ -70,14 +72,15 @@ async function save(data) {
     await saveFollowUp({ ...followUp, createdBy: BY });
   }
 
-  const [contacts, opportunities, events, followUps] = await Promise.all([
+  const [contacts, opportunities, events, followUps, uiFilings] = await Promise.all([
     Contact.countDocuments({ _id: { $in: data.contacts.map((c) => c._id) } }),
     Opportunity.countDocuments({ _id: { $in: data.opportunities.map((o) => o._id) } }),
     Event.countDocuments({ source: 'import' }),
-    FollowUp.countDocuments({ createdBy: BY })
+    FollowUp.countDocuments({ createdBy: BY }),
+    UiFiling.countDocuments({ _id: { $in: data.uiFilings.map((u) => u._id) } })
   ]);
-  const right = contacts === data.contacts.length && opportunities === data.opportunities.length && events === data.events.length && followUps === data.followUps.length;
-  (right ? log.ok : log.fail)(right ? 'PASS  everything in the file is in the database' : 'FAIL  counts do not match the file', { contacts, opportunities, events, followUps });
+  const right = contacts === data.contacts.length && opportunities === data.opportunities.length && events === data.events.length && followUps === data.followUps.length && uiFilings === data.uiFilings.length;
+  (right ? log.ok : log.fail)(right ? 'PASS  everything in the file is in the database' : 'FAIL  counts do not match the file', { contacts, opportunities, events, followUps, uiFilings });
   if (!right) process.exitCode = 1;
 }
 

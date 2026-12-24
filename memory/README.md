@@ -8,7 +8,7 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 2. Add these lines to `.env` (never commit it):
 
    ```
-   JOB_MEMORY_URI=mongodb+srv://job_memory_app:PASSWORD@YOUR-CLUSTER.mongodb.net/?retryWrites=true&w=majority
+   JOB_MEMORY_URI=<the connection string Atlas gives you for job_memory_app>
    MEMORY_LOG=debug
    ```
 
@@ -40,6 +40,10 @@ Test it with `npm run memory:check:calendar`.
 ## Documents
 
 Every application needs the exact resume that was sent and the job description, for interview prep. Each inbox run lists open applications missing either one, until it is saved. Check any time with `npm run memory:check:documents`.
+
+## Unemployment weeks
+
+`npm run memory:ui-week` lists the contacts to report to Georgia for the last finished week, fitted to the MyUI form. Add a day for another week: `npm run memory:ui-week -- 2026-12-23`. The rules are in `services/uiWeek.js`. Whatever isn't known is listed as missing, never guessed.
 
 ## Importing the tracker
 

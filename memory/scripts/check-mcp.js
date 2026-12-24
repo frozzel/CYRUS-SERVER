@@ -1,5 +1,5 @@
 // Live test for step 1e:  npm run memory:check:mcp
-// Uses all five tools the way Claude does, against the real database, with
+// Uses the inbox tools the way Claude does, against the real database, with
 // made-up records that are removed afterwards. Starts the endpoint by itself,
 // so Arwin's server doesn't have to be running. To test the live site instead:
 //   npm run memory:check:mcp -- --url https://<your-site>/memory/mcp
@@ -12,9 +12,10 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling } = require('../models');
 const { createRouter } = require('../mcp/route');
 const { MIN_LENGTH } = require('../mcp/auth');
+const { TOOLS } = require('../mcp/tools');
 
 const TAG = 'zz-mcp-check';
 const COMPANY = 'Zz Mcp Test Company';
@@ -22,6 +23,7 @@ const KEY = String(process.env.JOB_MEMORY_KEY || '').trim();
 let passed = 0;
 let failed = 0;
 let runId;
+const TEST_WEEK = '2000-01-01'; // a Saturday no real filing can have
 
 function expect(condition, message) { if (!condition) throw new Error(message); }
 async function check(name, run) {
@@ -36,6 +38,7 @@ async function cleanUp() {
   await FollowUp.deleteMany({ createdBy: TAG });
   await Opportunity.deleteMany({ _id: TAG });
   await Contact.deleteMany({ company: COMPANY });
+  await UiFiling.deleteOne({ _id: TEST_WEEK });
   if (runId) await InboxRun.deleteOne({ _id: runId });
 }
 
@@ -68,10 +71,10 @@ async function cleanUp() {
     await Opportunity.create({ _id: TAG, company: COMPANY, role: 'Test role', status: 'applied' });
     await check('a call without the key is refused', async () => expect((await post({})).status === 401, 'It was let in'));
     await check('a call with the wrong key is refused', async () => expect((await post({ Authorization: `Bearer ${'x'.repeat(64)}` })).status === 401, 'It was let in'));
-    await check('with the key, Claude sees the five tools', async () => {
+    await check('with the key, Claude sees the tools', async () => {
       await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${KEY}` } } }));
       const { tools } = await client.listTools();
-      expect(tools.length === 5, `It sees ${tools.length}`);
+      expect(tools.length === TOOLS.length, `It sees ${tools.length} of ${TOOLS.length}`);
       log.ok('tools', { names: tools.map((t) => t.name).join(', ') });
     });
     await check('log_event saves a message once', async () => {
@@ -97,6 +100,14 @@ async function cleanUp() {
       expect(run.since.gmail && run.since.icloud && run.since.linkedin, 'Start times are missing');
       const done = await call('finish_inbox_run', { runId, results: { gmail: { reached: true, read: 1, saved: 1 }, icloud: { reached: false, problem: 'test' } } });
       expect(done.status === 'done' && done.skipped.includes('icloud'), 'The run was not finished properly');
+    });
+    await check('the unemployment tools list a week and save a filing once', async () => {
+      const week = await call('get_ui_week', { date: '2026-12-15' });
+      expect(week.weekStart === '2026-12-13' && week.weekEnding === '2026-12-19' && Array.isArray(week.contacts), 'Wrong week');
+      const filing = { weekEnding: TEST_WEEK, confirmation: 'test', opportunityIds: [TAG] };
+      expect((await call('save_ui_filing', filing)).saved, 'Not saved');
+      const again = await call('save_ui_filing', filing).then(() => 'it was allowed', (err) => err.message);
+      expect(/already saved/.test(again), `Saved twice: ${again}`);
     });
     await check('bad input is refused with a clear reason', async () => {
       const refused = async (name, args, pattern) => {

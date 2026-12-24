@@ -57,4 +57,4 @@ function workingDaysFrom(date, count) {
   return onWorkingDay(atTenEastern(day));
 }
 
-module.exports = { easternDay, isWorkingDay, onWorkingDay, workingDaysFrom };
+module.exports = { easternDay, addDays, weekday, isWorkingDay, onWorkingDay, workingDaysFrom };

@@ -78,6 +78,18 @@ flowchart LR
 - **Live API console.** The demo page shows a see-through console under the ticket listing each Square call (method, path, status, timing, short summary). It never includes the access token or the guest's phone or email.
 - **Safety.** Sandbox only: the pay route accepts only Square's sandbox test tokens (`cnon:`). Every write uses an idempotency key, the API version is pinned (`SQUARE_VERSION`), and the admin/test routes (`/api/square/*`) are mounted only when `SQUARE_ROUTES_ENABLED=true` and require an `x-admin-key` header. A Postman collection (`postman/Square-Sandbox.postman_collection.json`) walks through every stage.
 
+## Job search memory (`/memory/mcp`)
+
+A private assistant for my own job search, kept fully separate from Arwin (its own route, key, login and MongoDB database). It gives any MCP-capable AI tool one shared record of the search, so a new chat already knows what happened.
+
+- **Tracks** jobs, people, messages and follow-ups, with the exact resume and job description behind each application.
+- **Finds** new openings by reading target companies' public job feeds, and never shows the same one twice.
+- **Reminds** by putting follow-ups on Google Calendar and closing them when a reply arrives.
+- **Checks facts** against one career profile, so resumes and messages don't invent anything.
+- **Asks first.** Its 19 tools can't send a message, submit an application or delete a record.
+
+[System map](memory/SYSTEM_MAP.md) · [Setup and commands](memory/README.md)
+
 ## Project history
 
 Arwin started on OpenAI's Assistants / Agent Builder, using file search over uploaded company documents (hosted retrieval-augmented generation). When OpenAI retired that API, I moved the server to Chat Completions and kept memory, lead capture and voice. I then rebuilt retrieval in-house (December 2026): my own chunking, OpenAI embeddings, vector storage in MongoDB and cosine-similarity search, with unit tests in `test/rag.test.js`. Owning the pipeline means no vendor lock-in and full control over what Arwin can say.

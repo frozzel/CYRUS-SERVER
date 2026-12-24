@@ -2,6 +2,8 @@
 
 A private record of my job search (contacts, opportunities, messages, follow-ups) that AI tools and a future dashboard can share. It is separate from Arwin: its own database (`job_memory`), login and connection.
 
+How the parts fit together: [SYSTEM_MAP.md](SYSTEM_MAP.md).
+
 ## Set up
 
 1. In Atlas, create a database user `job_memory_app` with `readWrite` on `job_memory` only.

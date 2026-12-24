@@ -67,3 +67,14 @@ test('what the unemployment report needs is flagged too, until the week is repor
   assert.deepEqual(missingFrom({ ...ready, ui: { loggedInMyUI: true } }), []);
   assert.deepEqual(missingFrom({ ...ready, ui: { countsAsContact: false } }), []);
 });
+
+test('a job file needs something to look up, and covers people at the same employer only', async () => {
+  const { getOpportunity } = require('../memory/services');
+  const { sameEmployer } = require('../memory/services/jobFile');
+  await assert.rejects(getOpportunity({}), /Give an opportunityId/);
+  await assert.rejects(getOpportunity({ company: '  ' }), /Give an opportunityId/);
+  assert.match('Inspire Brands', sameEmployer("Inspire Brands (Arby's)"));
+  assert.match('Toast, Inc.', sameEmployer('Toast'));
+  assert.doesNotMatch('Toastmasters', sameEmployer('Toast'));
+  assert.equal(sameEmployer('Client not named'), null);
+});

@@ -93,6 +93,7 @@ async function cleanUp() {
       expect((await call('save_follow_up', { ...args, what: 'MCP test, please ignore', inWorkingDays: 3 })).result === 'set', 'Not set');
       expect((await call('save_follow_up', { ...args, action: 'done' })).followUp.status === 'done', 'Not closed');
     });
+    let appliedJob;
     await check('save_opportunity records an application and says what is missing', async () => {
       const job = { company: COMPANY, role: 'Applied role', status: 'applied', skill: TAG };
       const first = await call('save_opportunity', job);
@@ -101,11 +102,20 @@ async function cleanUp() {
       const again = await call('save_opportunity', job).then(() => 'it was allowed', (err) => err.message);
       expect(/already saved/.test(again), `Added twice: ${again}`);
       const { opportunityId } = first;
+      appliedJob = opportunityId;
       const full = await call('save_opportunity', { opportunityId, resumeVersion: 'Test', resumeUrl: 'https://example.com/r', jobDescription: 'x', postingUrl: 'https://example.com/j', foundVia: 'LinkedIn', employerAddress: '1 Main St, Atlanta, GA 30303', skill: TAG });
       expect(!full.added && full.missing.length === 0, `Still missing: ${full.missing.join(', ')}`);
       await call('save_opportunity', { opportunityId, status: 'not_selected', skill: TAG });
       expect(await FollowUp.countDocuments({ opportunityId, status: 'open' }) === 0, 'The follow-up is still open after a rejection');
       expect(await Event.countDocuments({ opportunityId }) === 2, 'The history should show the application and the decision');
+    });
+    await check('get_opportunity brings back everything about a job', async () => {
+      const file = await call('get_opportunity', { opportunityId: appliedJob });
+      expect(file.found && file.job.resume.url === 'https://example.com/r' && file.job.jobDescription === 'x', 'The resume or job description is missing');
+      expect(file.history.some((e) => e.kind === 'application') && file.people.some((p) => p.contactId === contactId), 'The history or the people are missing');
+      const several = await call('get_opportunity', { company: 'zz mcp test' });
+      expect(!several.found && several.choices.length === 2, 'It should ask which of the two test jobs is meant');
+      expect((await call('get_opportunity', { company: 'zz mcp test', role: 'applied' })).job?.opportunityId === appliedJob, 'It did not find the job by company and role');
     });
     await check('start_inbox_run and finish_inbox_run work together', async () => {
       const run = await call('start_inbox_run');

@@ -80,6 +80,14 @@ const TOOLS = [
     }
   },
   {
+    name: 'get_opportunity',
+    title: 'Get everything about a job',
+    description: 'Everything saved about one job: the exact resume and cover letter that were sent, the job description, the people, the history, open follow-ups and other jobs there. Use it before interview prep, a call or a reply. Look it up by id, or by part of the company or role. If several jobs match, it lists them instead. People with onThisJob false only work at the same company. Prepare from the resume that was actually sent; open its link and read it.',
+    readOnly: true,
+    inputSchema: object({ opportunityId: text('Opportunity id, if known'), company: text('Part of the company or agency name, e.g. "Toast"'), role: text('Part of the job title') }),
+    run: (services, input) => services.getOpportunity(input)
+  },
+  {
     name: 'save_opportunity',
     title: 'Save a job',
     description: 'Add a job, record an application, or change a status. With an opportunityId it changes only the fields you give; without one it adds a new job. Applying also logs the application and sets a follow-up 7 working days later, and a rejection closes open follow-ups, so do not do those yourself. The answer lists what is still missing, such as the resume link, job description, employer address or how he found the job. Get those the same day, before calling the application finished, and never guess them.',

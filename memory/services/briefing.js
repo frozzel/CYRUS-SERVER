@@ -11,6 +11,7 @@ const ACTIVE = ['resume_sent', 'applied', 'recruiter_screen', 'interview', 'offe
 const OVER = ['not_selected', 'declined', 'flagged'];
 const DAY = 24 * 60 * 60 * 1000;
 const REPLY_WINDOW = 14 * DAY; // an older message is a follow-up, not a reply
+const DECIDE_WINDOW = 14 * DAY; // an older find has probably closed
 
 // Works on plain records, so it can be tested without a database.
 function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
@@ -64,6 +65,8 @@ function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
     dueNow: open.filter((f) => f.day <= today).map(show),
     comingUp: open.filter((f) => f.day > today && f.day <= until).map(show),
     interviews: events.filter((e) => e.kind === 'interview' && e.at >= now).sort((a, b) => a.at - b.at).map((e) => ({ ...about(e), at: e.at, summary: e.summary, link: e.link })),
+    toDecide: jobs.filter((o) => o.status === 'found' && now - o.createdAt <= DECIDE_WINDOW).sort((a, b) => b.createdAt - a.createdAt)
+      .map((o) => ({ opportunityId: o._id, company: o.company, role: o.role, pay: o.pay, location: o.location, postingUrl: o.postingUrl, why: o.statusNote, foundOn: easternDay(o.createdAt) })),
     waiting,
     nobodyChasing: waiting.filter((o) => !o.followUpDue && !o.noOneToContact).map((o) => o.opportunityId),
     jobsByStatus: byStatus
@@ -80,7 +83,7 @@ async function getBriefing({ days = 7 } = {}) {
   if (!Number.isInteger(days) || days < 1 || days > 30) throw new MemoryError('days must be a whole number from 1 to 30.');
   const now = new Date();
   const [jobs, contacts, events, followUps, run, missing, thisWeek, lastWeek] = await Promise.all([
-    Opportunity.find().select('company via role status appliedAt firstContactAt contactIds').lean(),
+    Opportunity.find().select('company via role status appliedAt firstContactAt contactIds pay location postingUrl statusNote createdAt').lean(),
     Contact.find().select('name company flagged emails phone connection').lean(),
     Event.find().select('at kind direction triage contactId opportunityId summary link draft').lean(),
     FollowUp.find({ status: 'open' }).lean(),

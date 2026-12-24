@@ -12,7 +12,7 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company } = require('../models');
 const { createRouter } = require('../mcp/route');
 const { MIN_LENGTH } = require('../mcp/auth');
 const { TOOLS } = require('../mcp/tools');
@@ -39,6 +39,8 @@ async function cleanUp() {
   await Opportunity.deleteMany({ company: COMPANY });
   await Contact.deleteMany({ company: COMPANY });
   await UiFiling.deleteOne({ _id: TEST_WEEK });
+  await Posting.deleteMany({ loggedBy: TAG });
+  await Company.deleteMany({ name: COMPANY });
   if (runId) await InboxRun.deleteOne({ _id: runId });
 }
 
@@ -135,6 +137,39 @@ async function cleanUp() {
       await call('log_event', { ...about, source: 'gmail', sourceId: `${TAG}-4`, at: new Date().toISOString(), kind: 'message', channel: 'email', direction: 'out', summary: 'Answered' });
       expect(!seen((await call('get_briefing')).needsReply), 'It still asks for a reply after one was sent');
       await call('save_follow_up', { ...args, action: 'done' });
+    });
+    await check('a found job is shown once, and skipping it is not an employer contact', async () => {
+      const url = 'https://jobs.example.com/zz/123456';
+      const [good, bad] = [{ company: COMPANY, role: 'Found role', url }, { company: COMPANY, role: 'Wrong role' }];
+      const isNew = async () => (await call('check_jobs', { jobs: [good, bad, { company: 'Zz Elsewhere', role: 'Renamed', url: `${url}?utm_source=x` }] })).jobs.map((j) => j.isNew);
+      expect((await isNew()).every(Boolean), 'They should be new');
+      const save = () => call('save_found_jobs', { skill: TAG, jobs: [{ ...good, result: 'shown', reason: 'Fits', jobDescription: 'x', foundVia: 'Test' }, { ...bad, result: 'passed', reason: 'Too senior' }] });
+      const { jobs } = await save();
+      expect(jobs.every((j) => j.saved) && jobs[0].opportunityId, `Not saved: ${JSON.stringify(jobs)}`);
+      expect(!(await isNew()).some(Boolean), 'They came back as new');
+      expect((await save()).jobs.every((j) => !j.saved), 'Saved twice');
+      const { opportunityId } = jobs[0];
+      expect((await call('get_briefing')).toDecide.some((j) => j.opportunityId === opportunityId), 'The briefing does not ask him to decide');
+      await call('save_opportunity', { opportunityId, status: 'declined', skill: TAG });
+      expect(!(await Opportunity.findById(opportunityId).lean()).firstContactAt, 'Skipping it counted as contacting the employer');
+      expect(!(await call('get_briefing')).toDecide.some((j) => j.opportunityId === opportunityId), 'It is still waiting for a decision');
+    });
+    await check('save_company adds a company once', async () => {
+      const first = await call('save_company', { name: COMPANY, tier: 'test' });
+      expect(first.added && !first.scanned, `Wrong answer: ${JSON.stringify(first)}`);
+      expect(!(await call('save_company', { name: `${COMPANY}, Inc.`, notes: 'again' })).added, 'Added twice');
+      expect((await Company.find({ name: COMPANY }).lean())[0]?.notes === 'again', 'The change was not saved');
+    });
+    await check('scan_job_boards reads the target companies', async () => {
+      const scan = await call('scan_job_boards').catch((err) => { if (/no company has a job feed/i.test(err.message)) return null; throw err; });
+      if (!scan) { log.skip('no job feeds saved yet: npm run memory:boards'); return; }
+      log.ok('job feeds', { read: scan.companiesRead.join(', '), notReached: scan.notReached.map((n) => `${n.company} (${n.problem})`).join(', ') || 'none', newJobs: scan.jobs.length });
+      expect(scan.companiesRead.length, 'None could be read');
+      if (scan.jobs.length) {
+        const posting = await call('read_posting', { url: scan.jobs[0].url });
+        expect(posting.open && posting.text.length > 100, 'The posting text is missing');
+      }
+      expect(!(await call('read_posting', { url: 'http://127.0.0.1/toast' })).open, 'It opened an address that is not on a feed');
     });
     await check('start_inbox_run and finish_inbox_run work together', async () => {
       const run = await call('start_inbox_run');

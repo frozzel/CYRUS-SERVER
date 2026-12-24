@@ -9,6 +9,7 @@ const { saveOpportunity } = require('./opportunities');
 const { getOpportunity } = require('./jobFile');
 const { getBriefing } = require('./briefing');
 const { getProfile, updateProfile } = require('./profile');
+const { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany } = require('./scout');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, getBriefing, getProfile, updateProfile, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, MemoryError };

@@ -40,7 +40,7 @@ test('mcp: the tools are listed, and calls reach the shared logic', async () => 
   const seen = [];
   await withEndpoint({ findContact: async (input) => { seen.push(input); return { contacts: [] }; } }, async ({ post, call }) => {
     const { result } = await (await post('tools/list')).json();
-    assert.deepEqual(result.tools.map((t) => t.name), ['find_contact', 'log_event', 'save_follow_up', 'get_profile', 'update_profile', 'get_briefing', 'get_opportunity', 'save_opportunity', 'start_inbox_run', 'finish_inbox_run', 'get_ui_week', 'save_ui_filing']);
+    assert.deepEqual(result.tools.map((t) => t.name), ['find_contact', 'log_event', 'save_follow_up', 'get_profile', 'update_profile', 'get_briefing', 'get_opportunity', 'save_opportunity', 'scan_job_boards', 'read_posting', 'check_jobs', 'save_found_jobs', 'save_company', 'start_inbox_run', 'finish_inbox_run', 'get_ui_week', 'save_ui_filing']);
     assert.deepEqual(JSON.parse((await call('find_contact', { name: 'Jane Doe' })).content[0].text), { contacts: [] });
   });
   assert.deepEqual(seen, [{ name: 'Jane Doe' }]);
@@ -73,7 +73,7 @@ test('mcp: the desktop version starts, lists the tools and keeps logs out of the
     env: { ...process.env, MEMORY_LOG: 'debug' }, stderr: 'ignore'
   }));
   try {
-    assert.equal((await client.listTools()).tools.length, 12);
+    assert.equal((await client.listTools()).tools.length, 17);
     const answer = await client.callTool({ name: 'find_contact', arguments: { email: 1 } }); // refused before the database
     assert.match(answer.content[0].text, /email must be text/);
   } finally { await client.close(); }

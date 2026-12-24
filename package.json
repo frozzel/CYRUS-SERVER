@@ -15,6 +15,7 @@
     "memory:check:calendar": "node memory/scripts/check-calendar.js",
     "memory:check:documents": "node memory/scripts/check-documents.js",
     "memory:check:data": "node memory/scripts/check-data.js",
+    "memory:boards": "node memory/scripts/find-boards.js",
     "memory:profile": "node memory/scripts/profile.js",
     "memory:check:mcp": "node memory/scripts/check-mcp.js",
     "memory:connect": "node memory/scripts/connect-desktop.js",

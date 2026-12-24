@@ -3,7 +3,7 @@
 const { Schema } = require('mongoose');
 const { connection } = require('../db');
 const log = require('../log');
-const { STATUSES, SOURCES, CHANNELS, WORK_MODES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
+const { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
 
 // A person.
 const contactSchema = new Schema({
@@ -149,9 +149,26 @@ const companySchema = new Schema({
   whereToLook: safeText(300),
   status: safeText(1000),
   outreach: safeText(4000),
-  notes: safeText(4000)
+  notes: safeText(4000),
+  board: { // its public job feed, see services/jobBoards.js
+    type: { type: String, enum: FEED_TYPES },
+    token: { type: String, match: [/^[\w.-]{1,80}$/, 'Not a valid feed name'] }
+  }
 }, schemaOptions);
 companySchema.index({ name: 1 });
+
+// Every job the scout has judged, so it is never shown twice. The ones worth showing are also opportunities.
+const postingSchema = new Schema({
+  _id: { type: String, required: true, maxlength: 200 }, // company|role
+  company: safeText(150, { required: true }),
+  role: safeText(200, { required: true }),
+  url: safeText(500),
+  result: { type: String, enum: ['shown', 'passed'], required: true },
+  reason: safeText(300),
+  opportunityId: slugRef,
+  loggedBy: { type: String, required: true, maxlength: 60 }
+}, schemaOptions);
+postingSchema.index({ createdAt: -1 });
 
 // A file he reuses: base resumes, and the career profile (with its older versions). What was sent for a job is on the opportunity.
 const documentSchema = new Schema({
@@ -174,6 +191,7 @@ const models = {
   InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs'),
   UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings'),
   Company: connection.model('Company', companySchema, 'companies'),
+  Posting: connection.model('Posting', postingSchema, 'postings'),
   Document: connection.model('Document', documentSchema, 'documents')
 };
 

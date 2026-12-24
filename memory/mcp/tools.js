@@ -99,7 +99,7 @@ const TOOLS = [
   {
     name: 'get_briefing',
     title: 'Get a briefing',
-    description: 'Where the whole job search stands: messages that need a reply, follow-ups due now and coming up, interviews, open applications with how long they have been quiet, jobs that could be chased but have no follow-up (noOneToContact means he can only wait, so do not suggest chasing it), missing details, this unemployment week, and whether the last inbox check reached everything. Use it for "what should I do today?", "where do I stand?" or to catch up at the start of a chat.',
+    description: 'Where the whole job search stands: messages that need a reply, follow-ups due now and coming up, interviews, open applications with how long they have been quiet, jobs that could be chased but have no follow-up (noOneToContact means he can only wait, so do not suggest chasing it), found jobs he still has to decide on (toDecide), missing details, this unemployment week, and whether the last inbox check reached everything. Use it for "what should I do today?", "where do I stand?" or to catch up at the start of a chat.',
     readOnly: true,
     inputSchema: object({ days: count('How many days ahead to look for follow-ups (1 to 30). Default 7') }),
     run: (services, input) => services.getBriefing(input)
@@ -134,6 +134,62 @@ const TOOLS = [
       skill
     }),
     run: (services, { skill: loggedBy = 'chat', ...input }) => services.saveOpportunity({ ...input, loggedBy })
+  },
+  {
+    name: 'scan_job_boards',
+    title: 'Scan target companies for new jobs',
+    description: 'Reads the public job feeds of Dennis\'s target companies and returns the openings he hasn\'t seen, newest first. Clearly wrong titles and places are already left out (leftOut has the counts), and alreadyThere shows his other jobs at that company. Judge each one against get_profile, then read the promising ones with read_posting. Tell him about anything in notReached.',
+    readOnly: true,
+    inputSchema: object({}),
+    run: (services) => services.scanJobBoards()
+  },
+  {
+    name: 'read_posting',
+    title: 'Read a job posting',
+    description: 'The full, current text of one opening from scan_job_boards. "open: false" means that it is not on a target company\'s feed.',
+    readOnly: true,
+    inputSchema: object({ url: text('The url from scan_job_boards') }, ['url']),
+    run: (services, { url }) => services.readPosting({ url })
+  },
+  {
+    name: 'check_jobs',
+    title: 'Check which jobs are new',
+    description: 'For jobs found anywhere else, such as Indeed, LinkedIn or a job alert: says which ones he hasn\'t been shown, applied to or skipped yet. Use it before reading or suggesting them.',
+    readOnly: true,
+    inputSchema: object({ jobs: { type: 'array', description: 'Up to 100 jobs', items: object({ company: text('Employer'), role: text('Job title'), url: text('Link to the posting') }, ['company', 'role']) } }, ['jobs']),
+    run: (services, { jobs }) => services.checkJobs({ jobs })
+  },
+  {
+    name: 'save_found_jobs',
+    title: 'Save the jobs that were judged',
+    description: 'Call once at the end of a job search with every posting that was judged. "shown": the ones you are about to show him, at most 5; each becomes a saved job with the status "found". "passed": read or considered but not a fit, remembered so it never comes back. This is not applying. When he decides, use save_opportunity: status "declined" to skip it, or record the application.',
+    inputSchema: object({
+      jobs: {
+        type: 'array', description: 'Every job that was judged',
+        items: object({
+          company: text('Employer. For an agency job, the client'), via: text('Agency, if there is one'), role: text('Job title as posted'), url: text('Link to the posting'),
+          result: text('What happened to it', { enum: ['shown', 'passed'] }),
+          reason: text('shown: why it fits, under 200 characters. passed: why not, e.g. "asks for 7+ years"'),
+          pay: text('Pay as listed'), location: text('Where the work is'), workMode: text('Work mode', { enum: WORK_MODES }),
+          jobDescription: text('Needed for "shown": requirements, duties, pay and nice-to-haves from the posting'),
+          foundVia: text('Where it was found, e.g. "Olo careers page" or "Indeed"'), reqId: text('Job or requisition number')
+        }, ['company', 'role', 'result', 'reason'])
+      },
+      skill
+    }, ['jobs']),
+    run: (services, { skill: loggedBy = 'chat', jobs }) => services.saveFoundJobs({ jobs, loggedBy })
+  },
+  {
+    name: 'save_company',
+    title: 'Add a target company',
+    description: 'Add a company to the target list, or change one. Only when Dennis asks for it or agrees to it. Its public job feed is looked for automatically, and from then on scan_job_boards reads it. Show him the examples if the feed was found by name.',
+    inputSchema: object({
+      name: text('Company name'),
+      feed: text('Only if known: a link to its careers page on Greenhouse, Lever, Ashby, Workable or SmartRecruiters. "none" stops scanning it'),
+      tier: text('Such as "1 - Remote", "1 - Atlanta", "1 - Voice AI" or "2 - Remote"'), whatTheyDo: text('One sentence'), whyFit: text('Why it suits him'),
+      location: text('Where it is'), targetRoles: text('Job titles to look for there'), whereToLook: text('Careers page or other place to look'), notes: text('Anything else')
+    }, ['name']),
+    run: (services, input) => services.saveCompany(input)
   },
   {
     name: 'start_inbox_run',

@@ -1,0 +1,170 @@
+// Finds new jobs at target companies and remembers every job that was looked at,
+// so none is shown twice. Claude judges the fit; this only sorts out the obvious.
+const { Company, Opportunity, Posting } = require('../models');
+const log = require('../log');
+const { slugify } = require('./ids');
+const { readBoard, readText, findFeed } = require('./jobBoards');
+const { saveOpportunity } = require('./opportunities');
+const { MemoryError, isDuplicate } = require('./errors');
+
+const MAX_SHOWN = 5; // per run, so the list stays worth reading
+
+// ---- Is it the same job? ----
+const companyKey = (name) => slugify(String(name || '').replace(/\([^)]*\)/g, ' ').split(/\s[-–—|]\s/)[0]).replace(/(-(inc|llc|corp|corporation|company|co|ltd))+$/, '');
+const roleKey = (role) => slugify(String(role || '').replace(/\bsr\b\.?/gi, 'senior').replace(/\bjr\b\.?/gi, 'junior'))
+  .replace(/(^|-)(remote|hybrid|onsite|on-site|united-states|usa|us|atlanta|ga|georgia)(?=-|$)/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+// Tracking details are dropped, but a job id in the query is kept: some sites put every job on one page.
+function urlKey(url) {
+  const [address, query = ''] = String(url || '').trim().replace(/#.*$/, '').split('?');
+  const jobId = new URLSearchParams(query);
+  const kept = ['gh_jid', 'jobid', 'job_id', 'jid', 'jk', 'id'].map((name) => jobId.get(name)).find(Boolean);
+  return `${address.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')}${kept ? `?${kept}` : ''}`.toLowerCase();
+}
+const sameCompany = (a, b) => Boolean(a && b) && (a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`));
+
+// Only an address with something like an id in it points to one job.
+const sameUrl = (a, b) => Boolean(a && b) && urlKey(a) === urlKey(b) && /\/.*\d{3}|\/[\w-]*(?=[a-z\d]*\d)[a-z\d]{10}/.test(urlKey(a));
+
+function buildIndex(postings, jobs) {
+  const known = [
+    ...postings.map((p) => ({ company: companyKey(p.company), role: roleKey(p.role), url: p.url, is: { how: p.result, on: p.createdAt, why: p.reason, opportunityId: p.opportunityId } })),
+    ...jobs.map((o) => ({ company: companyKey(o.company), via: companyKey(o.via), role: roleKey(o.role), url: o.postingUrl, is: { how: o.status, on: o.appliedAt || o.createdAt, opportunityId: o._id } }))
+  ];
+  return {
+    // A saved job says more than the note that it was shown once.
+    seen: ({ company, role, url }) => known.filter((k) => sameUrl(k.url, url) || (k.role === roleKey(role) && (sameCompany(k.company, companyKey(company)) || sameCompany(k.via, companyKey(company))))).at(-1)?.is,
+    there: ({ company }) => jobs.filter((o) => o.status !== 'found' && sameCompany(companyKey(o.company), companyKey(company))).map((o) => ({ role: o.role, status: o.status }))
+  };
+}
+const loadIndex = async () => buildIndex(
+  await Posting.find().select('company role url result reason opportunityId createdAt').lean(),
+  await Opportunity.find().select('company via role postingUrl status appliedAt createdAt').lean());
+
+// ---- The obvious misses ----
+const WANTED = /solutions?\b|implementation|onboarding|deploy(ed|ment)|integrations?\b|(sales|support|partner|customer|customer success|field) engineer|pre-?sales|technical (account|consultant|support|project|program|success)|customer success|consultants?\b|installation|\bpython\b|\ba\.?i\.?\b|\bllm\b|machine learning|full[ -]?stack|\bmern\b|node(\.?js)?\b|react\b|restaurant (tech|system|operation)|\b(technology|systems|it) (manager|analyst|coordinator|operations)|\bpos\b|menu\b|train(er|ing)\b/i;
+const UNWANTED = /account executive|sales (rep|manager|director|development|lead|associate)|business development|\b(sdr|bdr|intern|internship|co-?op)\b|\b(vp|vice president|director|head|chief|president)\b|\b(staff|principal|distinguished)\b|recruiter|talent|marketing|counsel|attorney|accountant|payroll|nurse|driver|warehouse/i;
+const rightTitle = (role) => WANTED.test(role) && !UNWANTED.test(role);
+
+const NEARBY = /atlanta|alpharetta|roswell|marietta|kennesaw|woodstock|sandy springs|dunwoody|duluth|norcross|johns creek|cumming|peachtree|\bGA\b|georgia,? (us|united)/i;
+const US = /united states|\busa?\b|\bu\.s\.|north america|\bamericas\b|nationwide/i;
+const ABROAD = /canada|ontario|toronto|vancouver|montreal|quebec|\bUK\b|united kingdom|england|london|ireland|dublin|belfast|scotland|europe|\bEMEA\b|\bEU\b|germany|berlin|france|paris|spain|madrid|barcelona|portugal|lisbon|netherlands|amsterdam|belgium|ghent|poland|romania|ukraine|serbia|sweden|denmark|italy|israel|india|bangalore|bengaluru|chennai|hyderabad|pune|mumbai|philippines|manila|singapore|japan|tokyo|korea|china|\bAPAC\b|australia|sydney|melbourne|new zealand|mexico|brazil|argentina|colombia|costa rica|\bLATAM\b|latin america|dubai|\bUAE\b|south africa/i;
+function rightPlace({ location = '', remote, country }) {
+  if (NEARBY.test(location)) return true;
+  const fromAnywhere = Boolean(remote) || /remote|anywhere/i.test(location);
+  if (US.test(location) || US.test(country || '')) return fromAnywhere || /^\s*(united states|usa?|nationwide)( of america)?\s*$/i.test(location);
+  if (country || ABROAD.test(location)) return false;
+  return fromAnywhere || !location;
+}
+
+// ---- What Claude calls ----
+const boardsOf = () => Company.find({ 'board.token': { $exists: true } }).select('name tier board').sort({ name: 1 }).lean();
+
+async function scanJobBoards({ http = fetch } = {}) {
+  const [companies, index] = await Promise.all([boardsOf(), loadIndex()]);
+  if (!companies.length) throw new MemoryError('No company has a job feed yet. Run: npm run memory:boards');
+  const results = await Promise.all(companies.map(async (company) => {
+    try { return { company, ...await readBoard(company.board, http) }; } catch (err) { return { company, problem: err.message }; }
+  }));
+  const jobs = [];
+  const left = { wrongTitle: 0, wrongPlace: 0, alreadySeen: 0 };
+  const notReached = [];
+  for (const { company, jobs: open, problem, cutOff } of results) {
+    if (problem) { notReached.push({ company: company.name, problem }); log.warn('job feed not read', { company: company.name, reason: problem }); continue; }
+    if (cutOff) notReached.push({ company: company.name, problem: `${cutOff} more openings than the feed returned` });
+    log.detail('job feed read', { company: company.name, open: open.length });
+    for (const { role, url, location, remote, country, posted, pay } of open) {
+      const job = { company: company.name, tier: company.tier, role, url, location: location || (remote ? 'Remote' : undefined), remote, posted, pay };
+      if (!rightTitle(role)) left.wrongTitle += 1;
+      else if (!rightPlace({ location, remote, country })) left.wrongPlace += 1;
+      else if (index.seen(job) || jobs.some((j) => j.url === url)) left.alreadySeen += 1;
+      else jobs.push({ ...job, ...(index.there(job).length && { alreadyThere: index.there(job) }) });
+    }
+  }
+  jobs.sort((a, b) => String(b.posted).localeCompare(String(a.posted)));
+  log.ok('job feeds scanned', { companies: companies.length - notReached.filter((n) => !/more openings/.test(n.problem)).length, notReached: notReached.length, new: jobs.length, ...left });
+  return { companiesRead: results.filter((r) => !r.problem).map((r) => r.company.name), notReached, leftOut: left, jobs };
+}
+
+// Only postings on a known feed can be read, so this can't be sent to other addresses.
+async function readPosting({ url, http = fetch }) {
+  for (const { name, board } of await boardsOf()) {
+    if (!urlKey(url).includes(board.token.toLowerCase()) && !urlKey(url).includes(companyKey(name).split('-')[0])) continue;
+    let job;
+    try { job = (await readBoard(board, http)).jobs.find((j) => j.url === url || sameUrl(j.url, url)); } catch (err) { throw new MemoryError(`${name}'s job feed could not be read (${err.message}). Open the link instead.`); }
+    if (job) {
+      const text = await readText(board, job, http);
+      log.ok('posting read', { company: name, characters: text.length });
+      return { open: true, company: name, role: job.role, url: job.url, location: job.location, remote: job.remote, posted: job.posted, pay: job.pay, text };
+    }
+  }
+  log.skip('posting not on a known feed');
+  return { open: false, nextStep: 'It is not on a target company\'s feed: it closed, or it is from another site. Open the link to be sure.' };
+}
+
+async function checkJobs({ jobs }) {
+  if (!jobs?.length || jobs.length > 100) throw new MemoryError('Give 1 to 100 jobs.');
+  const index = await loadIndex();
+  const checked = jobs.map((job) => {
+    const seen = index.seen(job);
+    const there = index.there(job);
+    return { ...job, isNew: !seen, ...(seen && { seen }), ...(there.length && { alreadyThere: there }) };
+  });
+  log.ok('jobs checked', { given: jobs.length, new: checked.filter((j) => j.isNew).length });
+  return { jobs: checked };
+}
+
+// Adds a company to the list, or changes one. Its job feed is looked for by itself.
+async function saveCompany({ name, feed, http = fetch, ...details }) {
+  const key = companyKey(name);
+  if (!key) throw new MemoryError('Give the company name.');
+  const same = (await Company.find().select('name board').lean()).filter((c) => sameCompany(companyKey(c.name), key));
+  const existing = same.find((c) => companyKey(c.name) === key) || (same.length === 1 ? same[0] : null);
+  if (!existing && same.length) throw new MemoryError(`Which one: ${same.map((c) => c.name).join(', ')}? Give the full name.`);
+  const set = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
+  const match = feed === 'none' || (existing?.board?.token && !feed) ? null : await findFeed(name, feed, http);
+  if (match) set.board = { type: match.type, token: match.token };
+  const _id = existing?._id || key;
+  if (!existing) await Company.create({ _id, name, ...set });
+  else if (Object.keys(set).length || feed === 'none') await Company.updateOne({ _id }, { ...(Object.keys(set).length && { $set: set }), ...(feed === 'none' && { $unset: { board: 1 } }) }, { runValidators: true });
+  const board = feed === 'none' ? null : set.board || existing?.board;
+  log.ok(existing ? 'company updated' : 'company added', { id: _id, feed: board ? board.type : 'none' });
+  return {
+    saved: true, added: !existing, company: existing?.name || name, scanned: Boolean(board?.token), feed: board?.token && `${board.type}:${board.token}`,
+    ...(match && { openings: match.jobs.length, examples: match.jobs.slice(0, 5).map((j) => `${j.role} | ${j.location || 'no location'}`) }),
+    nextStep: !board?.token ? 'No job feed was found, so scan_job_boards can\'t read it. Search the web for its openings instead, or give its careers page link as feed.'
+      : match?.guessed ? 'The feed was found by name. Make sure that the examples belong to this company; if not, save it again with feed "none".' : undefined
+  };
+}
+
+async function remember({ company, role, url, result, reason, opportunityId }, loggedBy) {
+  try { await Posting.create({ _id: `${companyKey(company)}|${roleKey(role)}`.slice(0, 200), company, role, url, result, reason, opportunityId, loggedBy }); } catch (err) { if (!isDuplicate(err)) throw err; }
+}
+
+// "shown" jobs become opportunities with the status "found". "passed" ones are only remembered.
+async function saveFoundJobs({ jobs, loggedBy }) {
+  if (!jobs?.length) throw new MemoryError('Give at least one job.');
+  if (jobs.filter((j) => j.result === 'shown').length > MAX_SHOWN) throw new MemoryError(`Show at most ${MAX_SHOWN} jobs in a run. Pick the best ones.`);
+  const index = await loadIndex();
+  const saved = [];
+  for (const { result, reason, url, company, role, ...details } of jobs) {
+    const seen = index.seen({ company, role, url });
+    if (seen) { saved.push({ company, role, saved: false, seen }); continue; }
+    try {
+      if (!companyKey(company) || !roleKey(role)) throw new MemoryError('A job needs a company and a role.');
+      let opportunityId;
+      if (result === 'shown') {
+        if (!url || !details.jobDescription) throw new MemoryError('A job to show needs its link and job description.');
+        ({ opportunityId } = await saveOpportunity({ ...details, company, role, postingUrl: url, statusNote: reason, status: 'found', loggedBy }));
+      }
+      await remember({ company, role, url, result, reason, opportunityId }, loggedBy);
+      saved.push({ company, role, saved: true, result, opportunityId });
+    } catch (err) {
+      if (!(err instanceof MemoryError) && err.name !== 'ValidationError') throw err;
+      saved.push({ company, role, saved: false, problem: err.message }); // the others still count
+    }
+  }
+  log.ok('found jobs saved', { shown: saved.filter((s) => s.saved && s.result === 'shown').length, passed: saved.filter((s) => s.saved && s.result === 'passed').length, skipped: saved.filter((s) => !s.saved).length });
+  return { jobs: saved };
+}
+
+module.exports = { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, buildIndex, rightTitle, rightPlace, companyKey, roleKey };

@@ -20,7 +20,7 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Claude desktop app
 
@@ -44,6 +44,12 @@ The facts every resume, letter and answer must agree with. The database holds th
 - `npm run memory:profile` shows it
 - `npm run memory:profile -- --edit` writes it to `memory/private/profile.md`, to change by hand
 - `npm run memory:profile -- --load` saves that file back
+
+## Finding jobs
+
+`scan_job_boards` reads the public job feeds of target companies (Greenhouse, Lever, Ashby, Workable and SmartRecruiters) and returns openings that haven't been seen. `check_jobs` does the same check for jobs found elsewhere. `save_found_jobs` remembers every job that was judged, so none comes back. `save_company` adds a company and looks for its feed. The title and place rules are in `services/scout.js`.
+
+`npm run memory:boards` looks for each company's feed, and `-- --save` saves them. Companies that hire through another system, such as Workday, have no feed here. Known feeds can go in `memory/private/boards.json`.
 
 ## Documents
 
@@ -77,6 +83,6 @@ Passwords, keys and email addresses are masked at every level.
 - `db.js` the connection
 - `log.js` console logs
 - `models/` data shapes and checks
-- `services/` the shared logic: contacts, companies, jobs, events, follow-ups, briefing, inbox runs, unemployment weeks
+- `services/` the shared logic: contacts, companies, jobs, job feeds, events, follow-ups, briefing, inbox runs, unemployment weeks
 - `scripts/` live tests
 - `mcp/` the tools Claude uses; `api/`, for the dashboard, comes later

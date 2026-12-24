@@ -12,6 +12,7 @@ const { MemoryError, isDuplicate } = require('./errors');
 
 const PLAIN = ['company', 'via', 'role', 'reqId', 'status', 'statusNote', 'location', 'employerAddress', 'workMode', 'pay', 'postingUrl', 'foundVia', 'coverLetterUrl', 'jobDescription'];
 const OVER = ['not_selected', 'declined'];
+const NO_CONTACT = ['found', ...OVER, 'stalled', 'flagged']; // reaching these is not contacting the employer
 const FOLLOW_UP_AFTER = 7; // working days
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,7 +61,8 @@ async function saveOpportunity({ opportunityId, contactId, contact, resumeVersio
   const newlyApplied = Boolean(appliedOn) && !job.appliedAt;
   if (newlyApplied) job.appliedAt = appliedOn;
   else if (appliedAt) job.appliedAt = appliedOn; // a correction
-  if (!job.firstContactAt && job.status !== 'found') job.firstContactAt = job.appliedAt || new Date();
+  // Skipping a job he only looked at must never count as a contact in the unemployment report.
+  if (!job.firstContactAt && (job.appliedAt || !(before ? NO_CONTACT : ['found']).includes(job.status))) job.firstContactAt = job.appliedAt || new Date();
   if (resumeVersion) job.set('resume.version', resumeVersion);
   if (resumeUrl) job.set('resume.url', resumeUrl);
   if (countsAsContact !== undefined) job.set('ui.countsAsContact', countsAsContact);

@@ -3,6 +3,7 @@
 const { Opportunity, Contact, Event, FollowUp } = require('../models');
 const log = require('../log');
 const { missingFrom } = require('./documents');
+const { sameEmployer, companiesNamed } = require('./companies');
 const { MemoryError } = require('./errors');
 
 const MAX_CHOICES = 10;
@@ -11,13 +12,6 @@ const MAX_EVENTS = 40;
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const contains = (text) => new RegExp(escapeRegex(String(text).trim()), 'i');
-
-// "Inspire Brands (Arby's)" also covers people saved under "Inspire Brands".
-function sameEmployer(company) {
-  const name = String(company || '').replace(/\(.*$/, '').trim();
-  if (!name || /not named|not confirmed/i.test(company)) return null; // unknown clients have nothing in common
-  return new RegExp(`^${escapeRegex(name)}([^a-z0-9]|$)`, 'i');
-}
 
 async function find({ opportunityId, company, role }) {
   if (opportunityId) {
@@ -45,10 +39,11 @@ async function getOpportunity({ opportunityId, company, role } = {}) {
 
   const [{ _id, contactIds = [], ui, createdAt, updatedAt, ...job }] = found;
   const employer = sameEmployer(job.company);
-  const [linked, colleagues, otherJobs] = await Promise.all([
+  const [linked, colleagues, otherJobs, companies] = await Promise.all([
     Contact.find({ _id: { $in: contactIds } }).lean(),
     employer ? Contact.find({ _id: { $nin: contactIds }, company: employer }).sort({ lastContactAt: -1 }).limit(MAX_PEOPLE).lean() : [],
-    employer ? Opportunity.find({ _id: { $ne: _id }, company: employer }).select('role status appliedAt').limit(MAX_CHOICES).lean() : []
+    employer ? Opportunity.find({ _id: { $ne: _id }, company: employer }).select('role status appliedAt').limit(MAX_CHOICES).lean() : [],
+    companiesNamed([job.company, job.via])
   ]);
   const people = [...linked.map((c) => [c, true]), ...colleagues.map((c) => [c, false])];
   const ids = people.map(([c]) => c._id);
@@ -72,8 +67,9 @@ async function getOpportunity({ opportunityId, company, role } = {}) {
     history: events.slice(0, MAX_EVENTS).map(({ _id: eventId, opportunityId: eventJob, ...event }) => ({ ...event, aboutThisJob: eventJob === _id })),
     ...(events.length > MAX_EVENTS && { olderHistoryLeftOut: true }),
     openFollowUps: followUps.map(({ _id: followUpId, ...followUp }) => followUp),
-    otherJobsThere: otherJobs.map(({ _id: otherId, ...other }) => ({ opportunityId: otherId, ...other }))
+    otherJobsThere: otherJobs.map(({ _id: otherId, ...other }) => ({ opportunityId: otherId, ...other })),
+    companyNotes: companies // why it is a target, and older outreach
   };
 }
 
-module.exports = { getOpportunity, sameEmployer };
+module.exports = { getOpportunity };

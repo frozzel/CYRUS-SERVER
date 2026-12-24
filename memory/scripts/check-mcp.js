@@ -117,6 +117,18 @@ async function cleanUp() {
       expect(!several.found && several.choices.length === 2, 'It should ask which of the two test jobs is meant');
       expect((await call('get_opportunity', { company: 'zz mcp test', role: 'applied' })).job?.opportunityId === appliedJob, 'It did not find the job by company and role');
     });
+    await check('get_briefing shows where everything stands', async () => {
+      const args = { opportunityId: TAG, contactId, skill: TAG };
+      await call('log_event', { ...about, source: 'gmail', sourceId: `${TAG}-3`, at: new Date(Date.now() - 30000).toISOString(), kind: 'message', channel: 'email', direction: 'in', triage: 'act_on', summary: 'Asks for a call' });
+      await call('save_follow_up', { ...args, what: 'MCP test, please ignore', inWorkingDays: 1 });
+      const seen = (list) => list.some((item) => item.opportunityId === TAG);
+      const first = await call('get_briefing', { days: 30 });
+      expect(seen(first.needsReply) && seen(first.comingUp) && seen(first.waiting), 'The test message, follow-up or job is missing');
+      expect(first.unemployment.thisWeek.weekEnding && Array.isArray(first.missingDetails), 'The unemployment week or missing details are not there');
+      await call('log_event', { ...about, source: 'gmail', sourceId: `${TAG}-4`, at: new Date().toISOString(), kind: 'message', channel: 'email', direction: 'out', summary: 'Answered' });
+      expect(!seen((await call('get_briefing')).needsReply), 'It still asks for a reply after one was sent');
+      await call('save_follow_up', { ...args, action: 'done' });
+    });
     await check('start_inbox_run and finish_inbox_run work together', async () => {
       const run = await call('start_inbox_run');
       expect(!run.alreadyRunning, 'Another inbox check is running; try again in a few minutes');

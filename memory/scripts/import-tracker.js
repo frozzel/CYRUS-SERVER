@@ -10,7 +10,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, ensureIndexes } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Company, Document, ensureIndexes } = require('../models');
 const { saveFollowUp } = require('../services');
 
 const FILE = path.join(__dirname, '..', 'private', 'tracker.json');
@@ -35,15 +35,19 @@ async function problemsIn(data) {
   }
   for (const e of data.events) { await valid(Event, { ...e, source: 'import', loggedBy: BY }, e.sourceId); refs(e, e.sourceId); }
   for (const u of data.uiFilings) { await valid(UiFiling, u, `week ${u._id}`); for (const opportunityId of u.opportunityIds) refs({ opportunityId }, `week ${u._id}`); }
+  for (const c of data.companies) await valid(Company, c, c._id);
+  for (const d of data.documents) await valid(Document, d, d._id);
   for (const f of data.followUps) { await valid(FollowUp, { ...f, createdBy: BY }, f.what); refs(f, f.what); }
   return problems;
 }
+
+const isBlank = (value) => { const plain = JSON.stringify(value); return plain === undefined || plain === 'null' || plain === '{}'; };
 
 async function put(Model, filter, record, fileWins) {
   const existing = await Model.findOne(filter);
   if (!existing) { await Model.create(record); return 'added'; }
   if (fileWins) existing.set(record);
-  else for (const [field, value] of Object.entries(record)) if (existing[field] === undefined) existing.set(field, value);
+  else for (const [field, value] of Object.entries(record)) if (isBlank(existing[field])) existing.set(field, value);
   if (!existing.isModified()) return fileWins ? 'same' : 'kept';
   await existing.save();
   return 'updated';
@@ -54,9 +58,9 @@ async function save(data) {
   await ensureIndexes();
   const fileWins = !await InboxRun.exists({});
   if (!fileWins) log.warn('the inbox check is live: existing records are kept, and only blanks are filled in');
-  const importAll = async (name, Model, records, filterOf) => {
+  const importAll = async (name, Model, records, filterOf, wins = fileWins) => {
     const counts = { added: 0, updated: 0, same: 0, kept: 0 };
-    for (const record of records) counts[await put(Model, filterOf(record), record, fileWins)] += 1;
+    for (const record of records) counts[await put(Model, filterOf(record), record, wins)] += 1;
     log.ok(name, counts);
   };
   const byId = ({ _id }) => ({ _id });
@@ -64,6 +68,9 @@ async function save(data) {
   await importAll('opportunities', Opportunity, data.opportunities, byId);
   await importAll('events', Event, data.events.map((e) => ({ ...e, source: 'import', loggedBy: BY })), ({ source, sourceId }) => ({ source, sourceId }));
   await importAll('unemployment weeks', UiFiling, data.uiFilings, byId);
+  // Nothing else writes these two yet, so the tracker always wins.
+  await importAll('target companies', Company, data.companies, byId, true);
+  await importAll('resume versions', Document, data.documents, byId, true);
 
   for (const followUp of data.followUps) {
     // Once imported, a follow-up lives in the database: never bring back a closed one.
@@ -72,20 +79,23 @@ async function save(data) {
     await saveFollowUp({ ...followUp, createdBy: BY });
   }
 
-  const [contacts, opportunities, events, followUps, uiFilings] = await Promise.all([
+  const [contacts, opportunities, events, followUps, uiFilings, companies, documents] = await Promise.all([
     Contact.countDocuments({ _id: { $in: data.contacts.map((c) => c._id) } }),
     Opportunity.countDocuments({ _id: { $in: data.opportunities.map((o) => o._id) } }),
     Event.countDocuments({ source: 'import' }),
     FollowUp.countDocuments({ createdBy: BY }),
-    UiFiling.countDocuments({ _id: { $in: data.uiFilings.map((u) => u._id) } })
+    UiFiling.countDocuments({ _id: { $in: data.uiFilings.map((u) => u._id) } }),
+    Company.countDocuments({ _id: { $in: data.companies.map((c) => c._id) } }),
+    Document.countDocuments({ _id: { $in: data.documents.map((d) => d._id) } })
   ]);
-  const right = contacts === data.contacts.length && opportunities === data.opportunities.length && events === data.events.length && followUps === data.followUps.length && uiFilings === data.uiFilings.length;
-  (right ? log.ok : log.fail)(right ? 'PASS  everything in the file is in the database' : 'FAIL  counts do not match the file', { contacts, opportunities, events, followUps, uiFilings });
+  const right = contacts === data.contacts.length && opportunities === data.opportunities.length && events === data.events.length && followUps === data.followUps.length && uiFilings === data.uiFilings.length
+    && companies === data.companies.length && documents === data.documents.length;
+  (right ? log.ok : log.fail)(right ? 'PASS  everything in the file is in the database' : 'FAIL  counts do not match the file', { contacts, opportunities, events, followUps, uiFilings, companies, documents });
   if (!right) process.exitCode = 1;
 }
 
 function show(data) {
-  console.log(`\n${data.rows} tracker rows -> ${data.opportunities.length} opportunities, ${data.events.length} events, ${data.contacts.length} contacts, ${data.followUps.length} follow-ups\n`);
+  console.log(`\n${data.rows} tracker rows -> ${data.opportunities.length} opportunities, ${data.events.length} events, ${data.contacts.length} contacts, ${data.followUps.length} follow-ups, ${data.companies.length} target companies, ${data.documents.length} resume versions\n`);
   console.table(data.opportunities.map((o) => ({
     company: o.company.slice(0, 32), via: (o.via || '').slice(0, 22), role: (o.role || '').slice(0, 38), status: o.status,
     events: data.events.filter((e) => e.opportunityId === o._id).length, followUp: (data.followUps.find((f) => f.opportunityId === o._id)?.dueAt || '').slice(0, 10)
@@ -115,7 +125,7 @@ function showNotes(data, search) {
     for (const id of o.contactIds || []) line('Contact', person(id));
     for (const f of data.followUps.filter((x) => x.opportunityId === o._id)) line('Follow up', `${day(f.dueAt)}  ${f.what}`);
     for (const e of data.events.filter((x) => x.opportunityId === o._id)) {
-      console.log(e.trackerRow ? `\n  ${day(e.at)}  ${e.kind}, ${e.channel}` : '    (note continues)');
+      console.log(e.trackerRow || e.sourceId.startsWith('activity-') ? `\n  ${day(e.at)}  ${e.kind}, ${e.channel}` : '    (note continues)');
       for (const [cell, value] of Object.entries(e.trackerRow || {})) console.log(`    ${`${cell}:`.padEnd(15)}${value}`);
       console.log(`    ${'notes:'.padEnd(15)}${e.summary}`);
     }

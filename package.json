@@ -18,6 +18,7 @@
     "memory:check:mcp": "node memory/scripts/check-mcp.js",
     "memory:connect": "node memory/scripts/connect-desktop.js",
     "memory:ui-week": "node memory/scripts/ui-week.js",
+    "memory:export": "node memory/scripts/export.js",
     "memory:import": "node memory/scripts/import-tracker.js"
   },
   "keywords": [

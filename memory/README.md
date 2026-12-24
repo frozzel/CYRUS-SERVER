@@ -20,7 +20,7 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `log_event`, `save_follow_up`, `get_opportunity`, `save_opportunity`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `log_event`, `save_follow_up`, `get_briefing`, `get_opportunity`, `save_opportunity`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Claude desktop app
 
@@ -49,6 +49,10 @@ Every application needs the exact resume that was sent and the job description (
 
 `npm run memory:import` shows what would be imported and changes nothing. Add `-- --notes` to read every note, `-- --notes toast` for one company, or `-- --save` to save it. `npm run memory:check:data` compares every field in the database with the file. The data is in `memory/private/tracker.json`, which git ignores. Running it again adds nothing twice, and once the inbox check is live it leaves existing records alone.
 
+## Your own copy
+
+`npm run memory:export` saves everything in the database into a new folder in `memory/private/exports`: one JSON file with all of it, and a CSV per collection for a spreadsheet. For another place: `npm run memory:export -- ~/Documents/jobs`. The files are plain text, so keep them private.
+
 ## Logs
 
 | `MEMORY_LOG` | Shows | Use it |
@@ -65,6 +69,6 @@ Passwords, keys and email addresses are masked at every level.
 - `db.js` the connection
 - `log.js` console logs
 - `models/` data shapes and checks
-- `services/` the shared logic: contacts, jobs, events, follow-ups, inbox runs, unemployment weeks
+- `services/` the shared logic: contacts, companies, jobs, events, follow-ups, briefing, inbox runs, unemployment weeks
 - `scripts/` live tests
 - `mcp/` the tools Claude uses; `api/`, for the dashboard, comes later

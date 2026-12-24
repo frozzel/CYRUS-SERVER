@@ -7,7 +7,7 @@ const { isDeepStrictEqual } = require('util');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Company, Document } = require('../models');
 const { missingDocuments } = require('../services');
 const { getCalendar } = require('../services/calendar');
 
@@ -24,37 +24,44 @@ function result(name, problems, info) {
 const plain = (value) => JSON.parse(JSON.stringify(value ?? null)); // dates become text on both sides
 
 // Each field in the file against the same field in the database. Contents are not printed.
-function compare(name, records, stored, idField) {
+// Once the inbox check is live, a changed value is normal, so it is listed but only a lost one fails.
+function compare(name, records, stored, idField, live) {
   const problems = [];
   let fields = 0;
+  let changed = 0;
   const byId = new Map(stored.map((r) => [r[idField], r]));
   for (const record of records) {
     const found = byId.get(record[idField]);
     if (!found) { problems.push(`${name} ${record[idField]}: not in the database`); continue; }
     for (const [field, value] of Object.entries(record)) {
       fields += 1;
-      if (!isDeepStrictEqual(plain(value), plain(found[field]))) problems.push(`${name} ${record[idField]}: "${field}" is different`);
+      if (isDeepStrictEqual(plain(value), plain(found[field]))) continue;
+      if (live && found[field] !== undefined && found[field] !== null) { changed += 1; log.skip('changed since the import', { record: record[idField], field }); }
+      else problems.push(`${name} ${record[idField]}: "${field}" is different`);
     }
   }
-  result(`${name}: every field matches the file`, problems, { records: records.length, fields });
+  result(live ? `${name}: nothing from the file is lost` : `${name}: every field matches the file`, problems, { records: records.length, fields, ...(live && { changed }) });
 }
 
 (async () => {
   const data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
   await connect();
-  const [contacts, opportunities, events, followUps, runs, uiFilings] = await Promise.all(
-    [Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling].map((Model) => Model.find().lean()));
+  const [contacts, opportunities, events, followUps, runs, uiFilings, companies, documents] = await Promise.all(
+    [Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Company, Document].map((Model) => Model.find().lean()));
   console.log('');
-  log.step('in the database', { contacts: contacts.length, opportunities: opportunities.length, events: events.length, followUps: followUps.length, inboxRuns: runs.length, uiFilings: uiFilings.length });
+  log.step('in the database', { contacts: contacts.length, opportunities: opportunities.length, events: events.length, followUps: followUps.length, inboxRuns: runs.length, uiFilings: uiFilings.length, companies: companies.length, documents: documents.length });
 
-  compare('contacts', data.contacts, contacts, '_id');
-  compare('opportunities', data.opportunities, opportunities, '_id');
+  const live = runs.length > 0;
+  compare('contacts', data.contacts, contacts, '_id', live);
+  compare('opportunities', data.opportunities, opportunities, '_id', live);
   compare('events', data.events, events.filter((e) => e.source === 'import'), 'sourceId');
 
   compare('unemployment weeks', data.uiFilings, uiFilings, '_id');
+  compare('target companies', data.companies, companies, '_id');
+  compare('resume versions', data.documents, documents, '_id');
 
   const key = (f) => `${f.opportunityId || ''}|${f.contactId || ''}`;
-  compare('follow-ups', data.followUps.map((f) => ({ ...f, subject: key(f), status: 'open' })), followUps.filter((f) => f.createdBy === BY), 'subject');
+  compare('follow-ups', data.followUps.map((f) => ({ ...f, subject: key(f), status: 'open' })), followUps.filter((f) => f.createdBy === BY), 'subject', live);
 
   // Nothing that shouldn't be there: leftover tests, or imported records no longer in the file.
   const known = (list, field) => new Set(list.map((r) => r[field]));

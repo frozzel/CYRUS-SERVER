@@ -70,11 +70,46 @@ test('what the unemployment report needs is flagged too, until the week is repor
 
 test('a job file needs something to look up, and covers people at the same employer only', async () => {
   const { getOpportunity } = require('../memory/services');
-  const { sameEmployer } = require('../memory/services/jobFile');
+  const { sameEmployer } = require('../memory/services/companies');
   await assert.rejects(getOpportunity({}), /Give an opportunityId/);
   await assert.rejects(getOpportunity({ company: '  ' }), /Give an opportunityId/);
   assert.match('Inspire Brands', sameEmployer("Inspire Brands (Arby's)"));
   assert.match('Toast, Inc.', sameEmployer('Toast'));
   assert.doesNotMatch('Toastmasters', sameEmployer('Toast'));
   assert.equal(sameEmployer('Client not named'), null);
+});
+
+test('a briefing sorts what is due, unanswered and quiet', () => {
+  const { buildBriefing } = require('../memory/services/briefing');
+  const now = new Date('2026-12-29T17:00:00Z');
+  const at = (day, hour = 15) => new Date(`2026-12-${day}T${hour}:00:00Z`);
+  const jobs = [
+    { _id: 'a', company: 'A', role: 'R', status: 'applied', appliedAt: at(21) },
+    { _id: 'b', company: 'B', role: 'R', status: 'recruiter_screen', contactIds: ['bob'] },
+    { _id: 'd', company: 'B', role: 'S', status: 'applied', appliedAt: at(22), contactIds: ['bob'] }, // Bob's follow-up covers it
+    { _id: 'c', company: 'C', role: 'R', status: 'declined' }
+  ];
+  const contacts = [{ _id: 'ann', name: 'Ann', company: 'A' }, { _id: 'bob', name: 'Bob', company: 'B' }, { _id: 'scam', name: 'Sam', flagged: true }];
+  const message = (contactId, opportunityId, direction, when) => ({ _id: `${contactId}${+when}`, kind: 'message', direction, triage: direction === 'in' ? 'act_on' : undefined, contactId, opportunityId, at: when, summary: 's' });
+  const events = [
+    message('ann', 'a', 'in', at(24)), message('ann', 'a', 'out', at(26)), // answered
+    { _id: 'n', kind: 'note', opportunityId: 'a', at: at(29), summary: 'prep' }, // not news from the employer
+    message('bob', 'b', 'in', at(27)), message('bob', 'b', 'in', at(28)), // one entry, the newest
+    message('scam', undefined, 'in', at(28)), message('eve', 'c', 'in', at(28)) // a scam, and a job that is over
+  ];
+  const followUps = [
+    { opportunityId: 'b', contactId: 'bob', what: 'late', dueAt: at(28) }, { contactId: 'ann', what: 'today', dueAt: at(29, 20) },
+    { contactId: 'ann', what: 'soon', dueAt: at(31) }, { contactId: 'ann', what: 'later', dueAt: new Date('2027-02-01T15:00:00Z') }
+  ];
+  const b = buildBriefing({ jobs, contacts, events, followUps, now, days: 7 });
+  assert.deepEqual(b.needsReply.map((r) => [r.person, +r.at]), [['Bob', +at(28)]]);
+  assert.deepEqual(b.dueNow.map((f) => [f.what, Boolean(f.overdue)]), [['late', true], ['today', false]]);
+  assert.deepEqual(b.comingUp.map((f) => f.what), ['soon']);
+  assert.deepEqual(b.waiting.map((w) => [w.opportunityId, w.daysQuiet]), [['d', 7], ['a', 3], ['b', 1]]);
+  assert.deepEqual(b.nobodyChasing, ['a']);
+});
+
+test('an export opens safely in a spreadsheet', () => {
+  const { toCsv } = require('../memory/scripts/export');
+  assert.equal(toCsv([{ a: 'x, "y"', b: '=1+1' }, { a: null, c: ['z'] }]), '\ufeffa,b,c\r\n"x, ""y""",\'=1+1,\r\n,,"[""z""]"\r\n');
 });

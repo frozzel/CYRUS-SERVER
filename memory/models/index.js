@@ -132,7 +132,36 @@ const uiFilingSchema = new Schema({
   _id: day,
   submittedOn: day,
   confirmation: safeText(60, { required: true }),
-  opportunityIds: [slugRef]
+  opportunityIds: [slugRef],
+  payment: { submitted: safeText(120), confirmation: safeText(200), grossEarnings: safeText(40) }, // the weekly benefit request
+  notes: safeText(2000)
+}, schemaOptions);
+
+// A company worth approaching. Its people are contacts; this keeps the reasons and the outreach notes.
+const companySchema = new Schema({
+  _id: slugId,
+  name: safeText(150, { required: true }),
+  tier: safeText(60),
+  whatTheyDo: safeText(500),
+  whyFit: safeText(1000),
+  location: safeText(300),
+  targetRoles: safeText(500),
+  whereToLook: safeText(300),
+  status: safeText(1000),
+  outreach: safeText(4000),
+  notes: safeText(4000)
+}, schemaOptions);
+companySchema.index({ name: 1 });
+
+// A file he reuses. Only base resumes so far; what was sent for a job is on the opportunity.
+const documentSchema = new Schema({
+  _id: slugId,
+  kind: { type: String, enum: ['resume'], required: true },
+  name: safeText(120, { required: true }),
+  useFor: safeText(500),
+  leadWith: safeText(500),
+  status: safeText(200),
+  url: safeText(500)
 }, schemaOptions);
 
 const models = {
@@ -141,7 +170,9 @@ const models = {
   Event: connection.model('Event', eventSchema, 'events'),
   FollowUp: connection.model('FollowUp', followUpSchema, 'follow_ups'),
   InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs'),
-  UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings')
+  UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings'),
+  Company: connection.model('Company', companySchema, 'companies'),
+  Document: connection.model('Document', documentSchema, 'documents')
 };
 
 async function ensureIndexes() {

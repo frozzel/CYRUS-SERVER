@@ -1,6 +1,7 @@
 const { Contact, Opportunity, Event, FollowUp } = require('../models');
 const log = require('../log');
 const { slugify } = require('./ids');
+const { companiesNamed } = require('./companies');
 const { MemoryError, isDuplicate } = require('./errors');
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -29,12 +30,13 @@ async function findContact({ email, name, company } = {}) {
     if (found.length) {
       log.ok('contact found', { matchedBy, count: found.length });
       log.detail('contact', { names: found.map((c) => c.name).join(', ') });
-      return { matchedBy, contacts: await Promise.all(found.map(withHistory)) };
+      const [contacts, companies] = await Promise.all([Promise.all(found.map(withHistory)), companiesNamed([company, ...found.map((c) => c.company)])]);
+      return { matchedBy, contacts, companies };
     }
   }
   log.skip('no matching contact');
   log.detail('looked for', { name, company, email });
-  return { matchedBy: null, contacts: [] };
+  return { matchedBy: null, contacts: [], companies: await companiesNamed([company]) };
 }
 
 // Finds the person, or adds them. Fills in blanks, never replaces what's there.

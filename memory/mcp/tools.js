@@ -21,7 +21,7 @@ const TOOLS = [
   {
     name: 'find_contact',
     title: 'Find a contact',
-    description: 'Look up a person by email, name or company. Returns their opportunities, last events and open follow-ups. Use it before log_event to get the ids.',
+    description: 'Look up a person by email, name or company. Returns their opportunities, last events and open follow-ups, plus target company notes with older outreach. Use it before log_event to get the ids.',
     readOnly: true,
     inputSchema: object({ email: text('Email address (the surest match)'), name: text('Full name'), company: text('Company or agency') }),
     run: (services, input) => services.findContact(input)
@@ -80,9 +80,17 @@ const TOOLS = [
     }
   },
   {
+    name: 'get_briefing',
+    title: 'Get a briefing',
+    description: 'Where the whole job search stands: messages that need a reply, follow-ups due now and coming up, interviews, open applications with how long they have been quiet, jobs nobody is chasing, missing details, this unemployment week, and whether the last inbox check reached everything. Use it for "what should I do today?", "where do I stand?" or to catch up at the start of a chat.',
+    readOnly: true,
+    inputSchema: object({ days: count('How many days ahead to look for follow-ups (1 to 30). Default 7') }),
+    run: (services, input) => services.getBriefing(input)
+  },
+  {
     name: 'get_opportunity',
     title: 'Get everything about a job',
-    description: 'Everything saved about one job: the exact resume and cover letter that were sent, the job description, the people, the history, open follow-ups and other jobs there. Use it before interview prep, a call or a reply. Look it up by id, or by part of the company or role. If several jobs match, it lists them instead. People with onThisJob false only work at the same company. Prepare from the resume that was actually sent; open its link and read it.',
+    description: 'Everything saved about one job: the exact resume and cover letter that were sent, the job description, the people, the history, open follow-ups, other jobs there and notes about the company with older outreach. Use it before interview prep, a call or a reply. Look it up by id, or by part of the company or role. If several jobs match, it lists them instead. People with onThisJob false only work at the same company. Prepare from the resume that was actually sent; open its link and read it.',
     readOnly: true,
     inputSchema: object({ opportunityId: text('Opportunity id, if known'), company: text('Part of the company or agency name, e.g. "Toast"'), role: text('Part of the job title') }),
     run: (services, input) => services.getOpportunity(input)

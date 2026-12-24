@@ -14,7 +14,7 @@ const contactSchema = new Schema({
   emails: [{ type: String, lowercase: true, trim: true, match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Not a valid email address'] }],
   phone: safeText(40),
   linkedinUrl: safeText(300),
-  connection: { type: String, enum: ['none', 'pending', 'connected'], default: 'none' },
+  connection: { type: String, enum: ['none', 'suggested', 'pending', 'connected'], default: 'none' },
   requestedAt: Date, // when the connection request went out
   connectedAt: Date,
   flagged: { type: Boolean, default: false }, // likely scam
@@ -154,7 +154,7 @@ const companySchema = new Schema({
   notes: safeText(4000),
   board: { // its public job feed, see services/jobBoards.js
     type: { type: String, enum: FEED_TYPES },
-    token: { type: String, match: [/^[\w.-]{1,80}$/, 'Not a valid feed name'] }
+    token: { type: String, match: [/^\w[\w. -]{0,79}$/, 'Not a valid feed name'] }
   }
 }, schemaOptions);
 companySchema.index({ name: 1 });

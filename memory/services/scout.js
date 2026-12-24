@@ -88,7 +88,7 @@ async function scanJobBoards({ http = fetch } = {}) {
 // Only postings on a known feed can be read, so this can't be sent to other addresses.
 async function readPosting({ url, http = fetch }) {
   for (const { name, board } of await boardsOf()) {
-    if (!urlKey(url).includes(board.token.toLowerCase()) && !urlKey(url).includes(companyKey(name).split('-')[0])) continue;
+    if (!urlKey(url).includes(encodeURIComponent(board.token).toLowerCase()) && !urlKey(url).includes(companyKey(name).split('-')[0])) continue;
     let job;
     try { job = (await readBoard(board, http)).jobs.find((j) => j.url === url || sameUrl(j.url, url)); } catch (err) { throw new MemoryError(`${name}'s job feed could not be read (${err.message}). Open the link instead.`); }
     if (job) {

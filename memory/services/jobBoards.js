@@ -93,10 +93,10 @@ function guesses(name) {
 // "lever:olo", or a link to a careers page on one of these systems.
 function parseFeed(text) {
   const value = String(text || '').trim();
-  const direct = value.match(/^(\w+):([\w.-]+)$/);
+  const direct = value.match(/^(\w+):(\w[\w. -]*)$/);
   if (direct && FEEDS[direct[1]]) return { type: direct[1], token: direct[2] };
-  const link = value.match(/^(?:https?:\/\/)?[\w.-]*\b(greenhouse|lever|ashbyhq|workable|smartrecruiters)\.(?:io|co|com)\/(?:embed\/job_board\?for=)?([\w.-]+)/i);
-  return link ? { type: link[1].toLowerCase().replace('ashbyhq', 'ashby'), token: link[2] } : null;
+  const link = value.match(/^(?:https?:\/\/)?[\w.-]*\b(greenhouse|lever|ashbyhq|workable|smartrecruiters)\.(?:io|co|com)\/(?:embed\/job_board\?for=)?((?:[\w.-]|%20)+)/i);
+  return link ? { type: link[1].toLowerCase().replace('ashbyhq', 'ashby'), token: link[2].replace(/%20/g, ' ') } : null; // some names have spaces
 }
 
 // Looks for a company's feed: the known one first, then likely names on every system.

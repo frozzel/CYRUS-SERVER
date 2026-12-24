@@ -12,7 +12,7 @@ test('network: everyone lands in the right group', () => {
     { _id: 'wrote', name: 'Wrote', company: 'Toast', connection: 'connected' },
     { _id: 'answered', name: 'Answered', company: 'RDS', connection: 'connected' },
     { _id: 'asked', name: 'Asked', company: 'Popmenu', connection: 'pending', requestedAt: at(20) },
-    { _id: 'old', name: 'Old', connection: 'pending' }, { _id: 'scam', name: 'Scam', connection: 'connected', flagged: true }, { _id: 'mail', name: 'Mail', company: 'X' }
+    { _id: 'old', name: 'Old', connection: 'pending' }, { _id: 'scam', name: 'Scam', connection: 'connected', flagged: true }, { _id: 'mail', name: 'Mail', company: 'X' }, { _id: 'idea', name: 'Idea', company: 'PAR', connection: 'suggested' }
   ];
   const message = (contactId, direction, day, extra) => ({ contactId, kind: 'message', direction, at: at(day), summary: 's', ...extra });
   const n = buildNetwork({
@@ -23,13 +23,14 @@ test('network: everyone lands in the right group', () => {
     companies: [{ name: 'Vox AI', tier: '2 - Remote' }, { name: 'Loman AI', tier: '1 - Voice AI' }, { name: 'Toast', tier: '1 - Remote' }]
   });
   assert.deepEqual(ids(n.owedAnAnswer), ['answered']);
+  assert.deepEqual(ids(n.suggestedNotDecided), ['idea']);
   assert.deepEqual(ids(n.connectedNotWrittenTo), ['new']);
   assert.equal(n.connectedNotWrittenTo[0].jobsThere[0].opportunityId, 'olo-se');
   assert.deepEqual(n.waitingForAnswer.map((p) => [p.contactId, p.days, +p.followUpDue]), [['wrote', 7, +at(29)]]);
   assert.deepEqual(n.pendingRequests.map((p) => [p.contactId, p.days]), [['asked', 8], ['old', undefined]]);
   assert.deepEqual(n.jobsWithNoOneInside.map((j) => j.opportunityId), ['par']);
   assert.deepEqual(n.targetsWithNoOne.map((c) => c.company), ['Loman AI', 'Vox AI']);
-  assert.deepEqual(n.totals, { people: 6, connected: 3, pending: 2 });
+  assert.deepEqual(n.totals, { people: 7, connected: 3, pending: 2, suggested: 1 });
 });
 
 test('network: new notes keep the old ones until there is no room', async () => {

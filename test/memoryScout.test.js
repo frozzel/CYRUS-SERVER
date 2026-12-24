@@ -62,6 +62,8 @@ test('scout: a company\'s feed is found by link or by name', async () => {
   assert.deepEqual(parseFeed('https://jobs.lever.co/olo/f4f5'), { type: 'lever', token: 'olo' });
   assert.deepEqual(parseFeed('https://job-boards.greenhouse.io/soundhoundinc/jobs/80'), { type: 'greenhouse', token: 'soundhoundinc' });
   assert.deepEqual(parseFeed('jobs.ashbyhq.com/acme'), { type: 'ashby', token: 'acme' });
+  assert.deepEqual(parseFeed('https://jobs.ashbyhq.com/PAR%20Technology/36a7'), { type: 'ashby', token: 'PAR Technology' });
+  assert.deepEqual(parseFeed('ashby:PAR Technology'), { type: 'ashby', token: 'PAR Technology' });
   assert.deepEqual(parseFeed('workable:popmenu'), { type: 'workable', token: 'popmenu' });
   for (const other of ['https://example.com/lever', 'http://127.0.0.1/x', 'ftp:x', undefined]) assert.equal(parseFeed(other), null);
   const http = async (url) => ({ ok: url.includes('lever.co') && url.includes('/acme?'), status: 404, json: async () => [{ id: '1', text: 'Job', hostedUrl: 'https://x/1' }] });

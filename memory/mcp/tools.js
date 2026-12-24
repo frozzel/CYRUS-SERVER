@@ -29,12 +29,12 @@ const TOOLS = [
   {
     name: 'save_contact',
     title: 'Add or update a person',
-    description: 'Add a person or change one: title, company, email, phone, LinkedIn link, connection status or a note. Only the fields you give change. Look first with find_contact and give the contactId if they are known. "pending" means that a LinkedIn request was sent, "connected" that they accepted; either one is added to the person\'s history, so don\'t log it again. Save what Dennis says or what you saw on the person\'s own profile, never a guess.',
+    description: 'Add a person or change one: title, company, email, phone, LinkedIn link, connection status or a note. Only the fields you give change. Look first with find_contact and give the contactId if they are known. "suggested" means that you proposed this person and Dennis hasn\'t decided, "pending" that a LinkedIn request was sent, "connected" that they accepted; either one is added to the person\'s history, so don\'t log it again. Save what Dennis says or what you saw on the person\'s own profile, never a guess.',
     inputSchema: object({
       contactId, name: text('Full name'), company: text('Current employer'), title: text('Current job title'), email: text('Email address, added to any others'),
       phone: text('Phone number'), linkedinUrl: text('LinkedIn profile link'),
-      connection: text('LinkedIn status', { enum: ['none', 'pending', 'connected'] }),
-      message: text('With "pending": the note that was sent with the request'),
+      connection: text('LinkedIn status', { enum: ['none', 'suggested', 'pending', 'connected'] }),
+      message: text('With "suggested": the drafted note. With "pending": the note that was sent with the request'),
       note: text('One fact worth remembering about them. It is added with today\'s date, and older notes stay'),
       flagged: { type: 'boolean', description: 'True for a likely scam' },
       opportunityId: text('A saved job that this person belongs to'),
@@ -45,7 +45,7 @@ const TOOLS = [
   {
     name: 'get_network',
     title: 'See who to reach out to',
-    description: 'The state of his network: people he owes an answer, connections he hasn\'t written to, messages waiting for an answer, pending requests, jobs where he knows no one, and target companies with no contact. Use it for "who should I reach out to?". Outreach from before December 23, 2026 is only in notes and in find_contact\'s company notes, so check a person there before saying that he never wrote to them.',
+    description: 'The state of his network: people he owes an answer, suggested people he hasn\'t decided on, connections he hasn\'t written to, messages waiting for an answer, pending requests, jobs where he knows no one, and target companies with no contact. Use it for "who should I reach out to?". Outreach from before December 23, 2026 is only in notes and in find_contact\'s company notes, so check a person there before saying that he never wrote to them.',
     readOnly: true,
     inputSchema: object({}),
     run: (services) => services.getNetwork()

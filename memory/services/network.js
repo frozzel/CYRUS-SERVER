@@ -38,6 +38,8 @@ async function saveContact({ contactId, name, email, note, message, connection, 
   for (const [field, value] of Object.entries({ ...fields, ...(contactId && name && { name }) })) if (value !== undefined) contact[field] = value;
   const address = email?.trim().toLowerCase();
   if (address && !contact.emails.includes(address)) contact.emails.push(address);
+  // A suggested person has no history yet, so the drafted text is kept as a note.
+  if (connection === 'suggested' && message) note = [note, `Draft: ${message.trim()}`].filter(Boolean).join(' ');
   if (note) contact.notes = addNote(contact.notes, note, easternDay(new Date()));
   const changed = connection && (connection !== before || (added && connection !== 'none'));
   if (connection) contact.connection = connection;
@@ -47,7 +49,7 @@ async function saveContact({ contactId, name, email, note, message, connection, 
   if (opportunityId) await Opportunity.updateOne({ _id: opportunityId }, { $addToSet: { contactIds: contact.id } });
 
   // The connection becomes part of the person's history. A repeat on the same day changes nothing.
-  if (changed) {
+  if (changed && CHANGES[connection]) {
     const summary = `${CHANGES[connection]}${message ? `, with the note: ${message.trim()}` : ''}`.slice(0, 1000);
     try {
       await Event.create({ source: 'manual', sourceId: `${contact.id}-${connection}-${easternDay(new Date())}`, at: new Date(), kind: 'note', channel: 'linkedin', ...(connection === 'pending' && { direction: 'out' }), contactId: contact.id, opportunityId, summary, loggedBy });
@@ -70,26 +72,28 @@ function buildNetwork({ contacts, events, followUps, jobs, companies, now }) {
 
   const writeTo = [];
   const waiting = [];
-  const theirTurnIsOver = [];
+  const owed = [];
   for (const c of people) {
     const theirs = events.filter((e) => e.contactId === c._id).sort((a, b) => b.at - a.at);
     const talk = theirs.filter((e) => ['message', 'call'].includes(e.kind) && e.direction);
     const last = talk[0];
-    if (last?.direction === 'in' && last.triage !== 'fyi') theirTurnIsOver.push(show(c, { theyWroteOn: last.at, summary: last.summary }));
+    if (last?.direction === 'in' && last.triage !== 'fyi') owed.push(show(c, { theyWroteOn: last.at, summary: last.summary }));
     else if (last?.direction === 'out') waiting.push(show(c, { wroteOn: last.at, days: daysSince(last.at), summary: last.summary, followUpDue: followUpFor(c._id) }));
     // Older notes come along: outreach from before the database is only in there.
     else if (c.connection === 'connected') writeTo.push(show(c, { connectedOn: c.connectedAt, lastNote: theirs[0]?.summary, notes: c.notes, followUpDue: followUpFor(c._id), jobsThere: jobs.filter((o) => sameEmployer(c.company)?.test(o.company)).map((o) => ({ opportunityId: o._id, role: o.role, status: o.status })) }));
   }
   const pending = people.filter((c) => c.connection === 'pending').map((c) => show(c, { requestedOn: c.requestedAt, days: daysSince(c.requestedAt) }));
-  const knows = (company) => people.some((c) => sameEmployer(company)?.test(c.company || ''));
+  const suggested = people.filter((c) => c.connection === 'suggested').map((c) => show(c, { suggestedOn: c.createdAt, notes: c.notes }));
+  const knows = (company) => people.some((c) => c.connection !== 'suggested' && sameEmployer(company)?.test(c.company || ''));
   return {
-    owedAnAnswer: theirTurnIsOver,
+    owedAnAnswer: owed,
+    suggestedNotDecided: suggested,
     connectedNotWrittenTo: writeTo,
     waitingForAnswer: waiting,
     pendingRequests: pending,
     jobsWithNoOneInside: jobs.filter((o) => OPEN.includes(o.status) && sameEmployer(o.company) && !knows(o.company)).map((o) => ({ opportunityId: o._id, company: o.company, role: o.role, status: o.status })),
     targetsWithNoOne: companies.filter((c) => sameEmployer(c.name) && !knows(c.name)).sort((a, b) => String(a.tier || '9').localeCompare(String(b.tier || '9'))).map((c) => ({ company: c.name, tier: c.tier })),
-    totals: { people: people.length, connected: people.filter((c) => c.connection === 'connected').length, pending: pending.length }
+    totals: { people: people.length, connected: people.filter((c) => c.connection === 'connected').length, pending: pending.length, suggested: suggested.length }
   };
 }
 

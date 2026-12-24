@@ -113,9 +113,10 @@ async function cleanUp() {
     });
     await check('save_contact keeps a connection\'s whole story, and get_network says who to write to', async () => {
       const person = { name: 'Zz Mcp Connection', company: COMPANY, skill: TAG };
-      const first = await call('save_contact', { ...person, title: 'Manager', connection: 'pending', message: 'Hello there' });
-      expect(first.added && first.connection === 'pending', `Not added: ${JSON.stringify(first)}`);
+      const first = await call('save_contact', { ...person, title: 'Manager', connection: 'suggested', message: 'A draft' });
       const id = first.contactId;
+      expect(first.added && (await call('get_network')).suggestedNotDecided.some((p) => p.contactId === id && /A draft/.test(p.notes)), 'Not among the suggested people');
+      expect((await call('save_contact', { contactId: id, connection: 'pending', message: 'Hello there', skill: TAG })).connection === 'pending', 'Not pending');
       expect((await call('get_network')).pendingRequests.some((p) => p.contactId === id && p.days === 0), 'Not among the pending requests');
       expect(!(await call('save_contact', { contactId: id, connection: 'connected', title: 'Director', note: 'Met at a show', skill: TAG })).added, 'Added twice');
       expect((await call('get_network')).connectedNotWrittenTo.some((p) => p.contactId === id), 'He is not told to write to them');

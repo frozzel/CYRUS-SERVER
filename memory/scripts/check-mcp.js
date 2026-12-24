@@ -95,7 +95,7 @@ async function cleanUp() {
     });
     let appliedJob;
     await check('save_opportunity records an application and says what is missing', async () => {
-      const job = { company: COMPANY, role: 'Applied role', status: 'applied', skill: TAG };
+      const job = { company: COMPANY, role: 'Applied role', status: 'applied', contactId, skill: TAG };
       const first = await call('save_opportunity', job);
       expect(first.added && first.followUpDue, 'No job or no follow-up');
       expect(['resume', 'job description', 'employer address', 'how he found the job', 'posting link'].every((m) => first.missing.includes(m)), `It only noticed: ${first.missing.join(', ')}`);

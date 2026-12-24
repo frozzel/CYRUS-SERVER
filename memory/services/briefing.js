@@ -29,7 +29,7 @@ function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
   const show = ({ day, ...followUp }) => ({ ...followUp, ...(day < today && { overdue: true }) });
 
   // A real message with nothing sent back since, unless the job is over or it looks like a scam.
-  const sent = events.filter((e) => e.direction === 'out');
+  const sent = events.filter((e) => e.direction === 'out' && ['message', 'call'].includes(e.kind)); // applying is not an answer
   const unanswered = events.filter((e) => e.kind === 'message' && e.direction === 'in' && e.triage === 'act_on' && now - e.at <= REPLY_WINDOW
     && !OVER.includes(jobOf.get(e.opportunityId)?.status) && !contactOf.get(e.contactId)?.flagged
     && !sent.some((s) => s.at >= e.at && (e.contactId ? s.contactId === e.contactId : e.opportunityId && s.opportunityId === e.opportunityId)));
@@ -42,11 +42,17 @@ function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
   // A note of his own is not a sign of life, and one follow-up can cover two jobs with the same person.
   const heard = events.filter((e) => e.kind !== 'note' && e.at <= now);
   const chasing = (o) => open.find((f) => f.opportunityId === o._id) || open.find((f) => f.contactId && o.contactIds?.includes(f.contactId));
+  // Someone he can write to: an email, a phone number, a LinkedIn connection, or a person who has written to him.
+  const reachable = (id) => {
+    const c = contactOf.get(id);
+    return Boolean(c && !c.flagged && (c.emails?.length || c.phone || c.connection === 'connected' || events.some((e) => e.contactId === id && e.direction === 'in')));
+  };
   const waiting = jobs.filter((o) => ACTIVE.includes(o.status)).map((o) => {
     const last = heard.filter((e) => e.opportunityId === o._id).reduce((max, e) => Math.max(max, +e.at), 0) || +(o.appliedAt || o.firstContactAt || now);
     return {
       opportunityId: o._id, company: o.company, via: o.via, role: o.role, status: o.status, appliedAt: o.appliedAt,
-      daysQuiet: Math.floor((now - last) / DAY), followUpDue: chasing(o)?.dueAt
+      daysQuiet: Math.floor((now - last) / DAY), followUpDue: chasing(o)?.dueAt,
+      ...(!chasing(o) && !(o.contactIds || []).some(reachable) && { noOneToContact: true })
     };
   }).sort((a, b) => b.daysQuiet - a.daysQuiet);
 
@@ -59,7 +65,7 @@ function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
     comingUp: open.filter((f) => f.day > today && f.day <= until).map(show),
     interviews: events.filter((e) => e.kind === 'interview' && e.at >= now).sort((a, b) => a.at - b.at).map((e) => ({ ...about(e), at: e.at, summary: e.summary, link: e.link })),
     waiting,
-    nobodyChasing: waiting.filter((o) => !o.followUpDue).map((o) => o.opportunityId),
+    nobodyChasing: waiting.filter((o) => !o.followUpDue && !o.noOneToContact).map((o) => o.opportunityId),
     jobsByStatus: byStatus
   };
 }
@@ -75,7 +81,7 @@ async function getBriefing({ days = 7 } = {}) {
   const now = new Date();
   const [jobs, contacts, events, followUps, run, missing, thisWeek, lastWeek] = await Promise.all([
     Opportunity.find().select('company via role status appliedAt firstContactAt contactIds').lean(),
-    Contact.find().select('name company flagged').lean(),
+    Contact.find().select('name company flagged emails phone connection').lean(),
     Event.find().select('at kind direction triage contactId opportunityId summary link draft').lean(),
     FollowUp.find({ status: 'open' }).lean(),
     InboxRun.findOne({ status: { $ne: 'running' } }).sort({ startedAt: -1 }).lean(),

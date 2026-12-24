@@ -84,29 +84,33 @@ test('a briefing sorts what is due, unanswered and quiet', () => {
   const now = new Date('2026-12-29T17:00:00Z');
   const at = (day, hour = 15) => new Date(`2026-12-${day}T${hour}:00:00Z`);
   const jobs = [
-    { _id: 'a', company: 'A', role: 'R', status: 'applied', appliedAt: at(21) },
+    { _id: 'a', company: 'A', role: 'R', status: 'applied', appliedAt: at(21), contactIds: ['ann'] },
+    { _id: 'e', company: 'E', role: 'R', status: 'applied', appliedAt: at(29), contactIds: ['ceo'] }, // his request is still pending
+    { _id: 'f', company: 'F', role: 'R', status: 'applied', appliedAt: at(29) }, // online, nobody known
     { _id: 'b', company: 'B', role: 'R', status: 'recruiter_screen', contactIds: ['bob'] },
     { _id: 'd', company: 'B', role: 'S', status: 'applied', appliedAt: at(22), contactIds: ['bob'] }, // Bob's follow-up covers it
     { _id: 'c', company: 'C', role: 'R', status: 'declined' }
   ];
-  const contacts = [{ _id: 'ann', name: 'Ann', company: 'A' }, { _id: 'bob', name: 'Bob', company: 'B' }, { _id: 'scam', name: 'Sam', flagged: true }];
+  const contacts = [{ _id: 'ann', name: 'Ann', company: 'A' }, { _id: 'bob', name: 'Bob', company: 'B' }, { _id: 'scam', name: 'Sam', flagged: true }, { _id: 'ceo', name: 'Cy', connection: 'pending' }];
   const message = (contactId, opportunityId, direction, when) => ({ _id: `${contactId}${+when}`, kind: 'message', direction, triage: direction === 'in' ? 'act_on' : undefined, contactId, opportunityId, at: when, summary: 's' });
   const events = [
     message('ann', 'a', 'in', at(24)), message('ann', 'a', 'out', at(26)), // answered
     { _id: 'n', kind: 'note', opportunityId: 'a', at: at(29), summary: 'prep' }, // not news from the employer
     message('bob', 'b', 'in', at(27)), message('bob', 'b', 'in', at(28)), // one entry, the newest
+    { ...message('bob', 'd', 'out', at(29)), kind: 'application' }, // applying is not a reply to Bob
     message('scam', undefined, 'in', at(28)), message('eve', 'c', 'in', at(28)) // a scam, and a job that is over
   ];
   const followUps = [
-    { opportunityId: 'b', contactId: 'bob', what: 'late', dueAt: at(28) }, { contactId: 'ann', what: 'today', dueAt: at(29, 20) },
-    { contactId: 'ann', what: 'soon', dueAt: at(31) }, { contactId: 'ann', what: 'later', dueAt: new Date('2027-02-01T15:00:00Z') }
+    { opportunityId: 'b', contactId: 'bob', what: 'late', dueAt: at(28) }, { contactId: 'dan', what: 'today', dueAt: at(29, 20) },
+    { contactId: 'dan', what: 'soon', dueAt: at(31) }, { contactId: 'dan', what: 'later', dueAt: new Date('2027-02-01T15:00:00Z') }
   ];
   const b = buildBriefing({ jobs, contacts, events, followUps, now, days: 7 });
   assert.deepEqual(b.needsReply.map((r) => [r.person, +r.at]), [['Bob', +at(28)]]);
   assert.deepEqual(b.dueNow.map((f) => [f.what, Boolean(f.overdue)]), [['late', true], ['today', false]]);
   assert.deepEqual(b.comingUp.map((f) => f.what), ['soon']);
-  assert.deepEqual(b.waiting.map((w) => [w.opportunityId, w.daysQuiet]), [['d', 7], ['a', 3], ['b', 1]]);
+  assert.deepEqual(b.waiting.map((w) => [w.opportunityId, w.daysQuiet]), [['a', 3], ['b', 1], ['e', 0], ['f', 0], ['d', 0]]);
   assert.deepEqual(b.nobodyChasing, ['a']);
+  assert.deepEqual(b.waiting.filter((w) => w.noOneToContact).map((w) => w.opportunityId), ['e', 'f']);
 });
 
 test('an export opens safely in a spreadsheet', () => {

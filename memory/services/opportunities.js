@@ -76,7 +76,8 @@ async function saveOpportunity({ opportunityId, contactId, contact, resumeVersio
   let followUp;
   if (newlyApplied) {
     await logEvent({ ...about, source: 'manual', sourceId: `${job.id}-applied`, at: job.appliedAt, kind: 'application', channel: 'application', direction: 'out', summary: `Applied for ${job.role} at ${job.company}.`, loggedBy });
-    if (!OVER.includes(job.status)) followUp = (await saveFollowUp({ ...about, what: 'No word on the application? Send a short check-in', inWorkingDays: FOLLOW_UP_AFTER, createdBy: loggedBy })).followUp;
+    // Applied online with no one to write to: a reminder would only nag.
+    if (!OVER.includes(job.status) && job.contactIds.length) followUp = (await saveFollowUp({ ...about, what: 'No word on the application? Send a short check-in', inWorkingDays: FOLLOW_UP_AFTER, createdBy: loggedBy })).followUp;
   }
   if (before && before !== job.status && !(newlyApplied && job.status === 'applied')) {
     await logEvent({ ...about, source: 'manual', sourceId: `${job.id}-${job.status}-${easternDay(new Date())}`, at: new Date(), kind: 'decision', summary: `Status changed from ${before} to ${job.status}.`, loggedBy });

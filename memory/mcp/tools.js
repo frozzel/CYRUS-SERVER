@@ -82,7 +82,7 @@ const TOOLS = [
   {
     name: 'get_briefing',
     title: 'Get a briefing',
-    description: 'Where the whole job search stands: messages that need a reply, follow-ups due now and coming up, interviews, open applications with how long they have been quiet, jobs nobody is chasing, missing details, this unemployment week, and whether the last inbox check reached everything. Use it for "what should I do today?", "where do I stand?" or to catch up at the start of a chat.',
+    description: 'Where the whole job search stands: messages that need a reply, follow-ups due now and coming up, interviews, open applications with how long they have been quiet, jobs that could be chased but have no follow-up (noOneToContact means he can only wait, so do not suggest chasing it), missing details, this unemployment week, and whether the last inbox check reached everything. Use it for "what should I do today?", "where do I stand?" or to catch up at the start of a chat.',
     readOnly: true,
     inputSchema: object({ days: count('How many days ahead to look for follow-ups (1 to 30). Default 7') }),
     run: (services, input) => services.getBriefing(input)
@@ -98,7 +98,7 @@ const TOOLS = [
   {
     name: 'save_opportunity',
     title: 'Save a job',
-    description: 'Add a job, record an application, or change a status. With an opportunityId it changes only the fields you give; without one it adds a new job. Applying also logs the application and sets a follow-up 7 working days later, and a rejection closes open follow-ups, so do not do those yourself. The answer lists what is still missing, such as the resume link, job description, employer address or how he found the job. Get those the same day, before calling the application finished, and never guess them.',
+    description: 'Add a job, record an application, or change a status. With an opportunityId it changes only the fields you give; without one it adds a new job. Applying also logs the application and sets a follow-up 7 working days later if the job has a contact, and a rejection closes open follow-ups, so do not do those yourself. The answer lists what is still missing, such as the resume link, job description, employer address or how he found the job. Get those the same day, before calling the application finished, and never guess them.',
     inputSchema: object({
       opportunityId: text('Only to change a job that is already saved'),
       company: text('Employer. For an agency job, the client'), via: text('Agency or recruiter, if there is one'),

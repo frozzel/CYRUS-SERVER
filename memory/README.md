@@ -20,7 +20,7 @@ A private record of my job search (contacts, opportunities, messages, follow-ups
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Claude desktop app
 
@@ -83,6 +83,6 @@ Passwords, keys and email addresses are masked at every level.
 - `db.js` the connection
 - `log.js` console logs
 - `models/` data shapes and checks
-- `services/` the shared logic: contacts, companies, jobs, job feeds, events, follow-ups, briefing, inbox runs, unemployment weeks
+- `services/` the shared logic: contacts, network, companies, jobs, job feeds, events, follow-ups, briefing, inbox runs, unemployment weeks
 - `scripts/` live tests
 - `mcp/` the tools Claude uses; `api/`, for the dashboard, comes later

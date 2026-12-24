@@ -111,6 +111,20 @@ async function cleanUp() {
       expect(await FollowUp.countDocuments({ opportunityId, status: 'open' }) === 0, 'The follow-up is still open after a rejection');
       expect(await Event.countDocuments({ opportunityId }) === 2, 'The history should show the application and the decision');
     });
+    await check('save_contact keeps a connection\'s whole story, and get_network says who to write to', async () => {
+      const person = { name: 'Zz Mcp Connection', company: COMPANY, skill: TAG };
+      const first = await call('save_contact', { ...person, title: 'Manager', connection: 'pending', message: 'Hello there' });
+      expect(first.added && first.connection === 'pending', `Not added: ${JSON.stringify(first)}`);
+      const id = first.contactId;
+      expect((await call('get_network')).pendingRequests.some((p) => p.contactId === id && p.days === 0), 'Not among the pending requests');
+      expect(!(await call('save_contact', { contactId: id, connection: 'connected', title: 'Director', note: 'Met at a show', skill: TAG })).added, 'Added twice');
+      expect((await call('get_network')).connectedNotWrittenTo.some((p) => p.contactId === id), 'He is not told to write to them');
+      const [found] = (await call('find_contact', { name: person.name })).contacts;
+      expect(found.title === 'Director' && /Met at a show/.test(found.notes) && found.recentEvents.length === 2, 'The history is missing');
+      await call('log_event', { source: 'manual', sourceId: `${TAG}-5`, at: new Date().toISOString(), kind: 'message', channel: 'linkedin', direction: 'out', contactId: id, summary: 'Said thanks', skill: TAG });
+      const after = await call('get_network');
+      expect(after.waitingForAnswer.some((p) => p.contactId === id) && !after.connectedNotWrittenTo.some((p) => p.contactId === id), 'It did not notice the message');
+    });
     await check('get_opportunity brings back everything about a job', async () => {
       const file = await call('get_opportunity', { opportunityId: appliedJob });
       expect(file.found && file.job.resume.url === 'https://example.com/r' && file.job.jobDescription === 'x', 'The resume or job description is missing');

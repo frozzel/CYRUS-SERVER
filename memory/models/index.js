@@ -15,6 +15,8 @@ const contactSchema = new Schema({
   phone: safeText(40),
   linkedinUrl: safeText(300),
   connection: { type: String, enum: ['none', 'pending', 'connected'], default: 'none' },
+  requestedAt: Date, // when the connection request went out
+  connectedAt: Date,
   flagged: { type: Boolean, default: false }, // likely scam
   lastContactAt: Date,
   notes: safeText(2000)

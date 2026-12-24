@@ -39,7 +39,7 @@ Test it with `npm run memory:check:calendar`.
 
 ## Documents
 
-Every application needs the exact resume that was sent and the job description, for interview prep. Each inbox run lists open applications missing either one, until it is saved. Check any time with `npm run memory:check:documents`.
+Every application needs the exact resume that was sent and the job description (for interview prep), plus the employer address, posting link and how the job was found (for the weekly unemployment report). `save_opportunity` says what is missing when an application is saved, and each inbox run repeats it until it is complete. Check any time with `npm run memory:check:documents`.
 
 ## Unemployment weeks
 

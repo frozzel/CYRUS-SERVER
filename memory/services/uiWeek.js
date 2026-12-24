@@ -193,4 +193,4 @@ async function saveUiFiling({ weekEnding, confirmation, submittedOn, opportunity
   return { saved: true, weekEnding, confirmation, contacts: ids.length };
 }
 
-module.exports = { getUiWeek, saveUiFiling, buildWeek, lastFinishedWeek, saturdayOf, fit, LIMITS };
+module.exports = { getUiWeek, saveUiFiling, buildWeek, address, lastFinishedWeek, saturdayOf, fit, LIMITS };

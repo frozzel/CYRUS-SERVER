@@ -36,7 +36,7 @@ async function check(name, run) {
 async function cleanUp() {
   await Event.deleteMany({ loggedBy: TAG });
   await FollowUp.deleteMany({ createdBy: TAG });
-  await Opportunity.deleteMany({ _id: TAG });
+  await Opportunity.deleteMany({ company: COMPANY });
   await Contact.deleteMany({ company: COMPANY });
   await UiFiling.deleteOne({ _id: TEST_WEEK });
   if (runId) await InboxRun.deleteOne({ _id: runId });
@@ -92,6 +92,20 @@ async function cleanUp() {
       const args = { opportunityId: TAG, contactId, skill: TAG };
       expect((await call('save_follow_up', { ...args, what: 'MCP test, please ignore', inWorkingDays: 3 })).result === 'set', 'Not set');
       expect((await call('save_follow_up', { ...args, action: 'done' })).followUp.status === 'done', 'Not closed');
+    });
+    await check('save_opportunity records an application and says what is missing', async () => {
+      const job = { company: COMPANY, role: 'Applied role', status: 'applied', skill: TAG };
+      const first = await call('save_opportunity', job);
+      expect(first.added && first.followUpDue, 'No job or no follow-up');
+      expect(['resume', 'job description', 'employer address', 'how he found the job', 'posting link'].every((m) => first.missing.includes(m)), `It only noticed: ${first.missing.join(', ')}`);
+      const again = await call('save_opportunity', job).then(() => 'it was allowed', (err) => err.message);
+      expect(/already saved/.test(again), `Added twice: ${again}`);
+      const { opportunityId } = first;
+      const full = await call('save_opportunity', { opportunityId, resumeVersion: 'Test', resumeUrl: 'https://example.com/r', jobDescription: 'x', postingUrl: 'https://example.com/j', foundVia: 'LinkedIn', employerAddress: '1 Main St, Atlanta, GA 30303', skill: TAG });
+      expect(!full.added && full.missing.length === 0, `Still missing: ${full.missing.join(', ')}`);
+      await call('save_opportunity', { opportunityId, status: 'not_selected', skill: TAG });
+      expect(await FollowUp.countDocuments({ opportunityId, status: 'open' }) === 0, 'The follow-up is still open after a rejection');
+      expect(await Event.countDocuments({ opportunityId }) === 2, 'The history should show the application and the decision');
     });
     await check('start_inbox_run and finish_inbox_run work together', async () => {
       const run = await call('start_inbox_run');

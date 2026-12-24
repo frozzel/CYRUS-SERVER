@@ -53,8 +53,17 @@ test('an open application without its resume or job description is flagged', () 
   const { missingFrom } = require('../memory/services/documents');
   const url = 'https://drive.google.com/file/d/x/view';
   assert.deepEqual(missingFrom({ status: 'applied' }), ['resume', 'job description']);
-  assert.deepEqual(missingFrom({ status: 'interview', appliedAt: new Date(), resume: { version: 'Tech' }, jobDescription: 'x' }), ['resume']);
+  assert.deepEqual(missingFrom({ status: 'interview', appliedAt: new Date(), resume: { version: 'Tech' }, jobDescription: 'x', ui: { loggedInMyUI: true } }), ['resume']);
   assert.deepEqual(missingFrom({ status: 'applied', resume: { version: 'Tech', url }, jobDescription: 'x' }), []);
   assert.deepEqual(missingFrom({ status: 'inquiry' }), [], 'nothing was sent');
   assert.deepEqual(missingFrom({ status: 'not_selected', appliedAt: new Date() }), [], 'closed');
+});
+
+test('what the unemployment report needs is flagged too, until the week is reported', () => {
+  const { missingFrom } = require('../memory/services/documents');
+  const ready = { status: 'applied', appliedAt: new Date(), resume: { version: 'Tech', url: 'https://x' }, jobDescription: 'x' };
+  assert.deepEqual(missingFrom({ ...ready, location: 'Remote' }), ['employer address', 'how he found the job', 'posting link']);
+  assert.deepEqual(missingFrom({ ...ready, employerAddress: '333 Summer Street, Boston, MA 02210', foundVia: 'LinkedIn', postingUrl: 'https://x' }), []);
+  assert.deepEqual(missingFrom({ ...ready, ui: { loggedInMyUI: true } }), []);
+  assert.deepEqual(missingFrom({ ...ready, ui: { countsAsContact: false } }), []);
 });

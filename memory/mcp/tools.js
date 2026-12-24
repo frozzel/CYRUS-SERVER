@@ -1,6 +1,6 @@
 // The tools an AI assistant sees. Each one checks its input and calls the
 // shared logic in memory/services; no rules live here.
-const { SOURCES, CHANNELS } = require('../models/fields');
+const { SOURCES, CHANNELS, STATUSES, WORK_MODES } = require('../models/fields');
 
 const text = (description, extra) => ({ type: 'string', description, ...extra });
 const count = (description) => ({ type: 'integer', description });
@@ -78,6 +78,29 @@ const TOOLS = [
       const { result, followUp, calendar } = await services.saveFollowUp({ ...input, createdBy });
       return { result, calendar, followUp: followUp && { id: followUp.id, what: followUp.what, dueAt: followUp.dueAt, attempt: followUp.attempt, status: followUp.status } };
     }
+  },
+  {
+    name: 'save_opportunity',
+    title: 'Save a job',
+    description: 'Add a job, record an application, or change a status. With an opportunityId it changes only the fields you give; without one it adds a new job. Applying also logs the application and sets a follow-up 7 working days later, and a rejection closes open follow-ups, so do not do those yourself. The answer lists what is still missing, such as the resume link, job description, employer address or how he found the job. Get those the same day, before calling the application finished, and never guess them.',
+    inputSchema: object({
+      opportunityId: text('Only to change a job that is already saved'),
+      company: text('Employer. For an agency job, the client'), via: text('Agency or recruiter, if there is one'),
+      role: text('Job title'), reqId: text('Job or requisition number'),
+      status: text('Where it stands', { enum: STATUSES }), statusNote: text('A short note about the status'),
+      appliedAt: text('Day he applied, YYYY-MM-DD'),
+      resumeVersion: text('Which resume was sent, e.g. "Hospitality Tech"'),
+      resumeUrl: text('Drive link to the exact file that was sent'), coverLetterUrl: text('Drive link to the cover letter, if one was sent'),
+      jobDescription: text('Requirements, duties, pay and nice-to-haves from the posting'), postingUrl: text('Link to the posting'),
+      foundVia: text('How he found the job, e.g. "LinkedIn", in his words'),
+      employerAddress: text('Street, city, state and zip, then phone if known: "333 Summer Street, Boston, MA 02210 · (617) 297-1005". From an official source. For a remote job, the headquarters'),
+      location: text('Where the work is'), workMode: text('Work mode', { enum: WORK_MODES }), pay: text('Pay as listed'),
+      contactId,
+      contact: object({ name: text('Full name'), email: text('Email address'), company: text('Company'), title: text('Job title'), linkedinUrl: text('LinkedIn profile link') }, ['name'], 'Recruiter or hiring contact, if there is no contactId yet'),
+      countsAsContact: { type: 'boolean', description: 'False if it should not be reported to unemployment, e.g. a second application to the same employer in a week' },
+      skill
+    }),
+    run: (services, { skill: loggedBy = 'chat', ...input }) => services.saveOpportunity({ ...input, loggedBy })
   },
   {
     name: 'start_inbox_run',

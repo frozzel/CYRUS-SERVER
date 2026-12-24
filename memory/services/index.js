@@ -5,6 +5,7 @@ const { missingDocuments } = require('./documents');
 const { saveFollowUp } = require('./followUps');
 const { startInboxRun, finishInboxRun } = require('./inboxRuns');
 const { getUiWeek, saveUiFiling } = require('./uiWeek');
+const { saveOpportunity } = require('./opportunities');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, MemoryError };

@@ -123,7 +123,12 @@ async function closeAnswered({ direction, opportunityId, contactId, at }) {
   return waiting.map((f) => f.id);
 }
 
+// The job is over, so nothing about it is left to chase.
+async function dropFollowUps(opportunityId, reason) {
+  for (const followUp of await FollowUp.find({ opportunityId, status: 'open' })) await close(followUp, 'dropped', reason);
+}
+
 const dueFollowUps = (before = new Date()) =>
   FollowUp.find({ status: 'open', dueAt: { $lte: before } }).sort({ dueAt: 1 }).limit(50).lean();
 
-module.exports = { saveFollowUp, closeAnswered, dueFollowUps, retryCalendar };
+module.exports = { saveFollowUp, closeAnswered, dueFollowUps, dropFollowUps, retryCalendar };

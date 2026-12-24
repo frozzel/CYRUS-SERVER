@@ -63,6 +63,7 @@ function foundThrough(o, events) {
   const linkedin = text.match(/LinkedIn job (\d{6,})/i);
   if (linkedin) return { how: 'JobBoards', details: `LinkedIn job ${linkedin[1]}`.slice(0, LIMITS.foundDetails) };
   if (/indeed\.com|\bvia Indeed\b/i.test(text)) return { how: 'JobBoards', details: 'Indeed' };
+  if (o.foundVia) return { how: /linkedin|indeed|glassdoor|ziprecruiter/i.test(o.foundVia) ? 'JobBoards' : 'Other', details: fit(o.foundVia, LIMITS.foundDetails) };
   return undefined;
 }
 

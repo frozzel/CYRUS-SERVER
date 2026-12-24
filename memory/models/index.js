@@ -36,6 +36,7 @@ const opportunitySchema = new Schema({
   workMode: { type: String, enum: WORK_MODES },
   pay: safeText(150),
   postingUrl: safeText(500),
+  foundVia: safeText(60), // how Dennis found the job, e.g. LinkedIn
   contactIds: [slugRef],
   resume: { version: safeText(120), url: safeText(500) },
   coverLetterUrl: safeText(500),

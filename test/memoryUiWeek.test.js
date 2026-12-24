@@ -54,6 +54,13 @@ test('ui week: entries fit the form, and unknown details are listed, not guessed
   for (const entry of [full, bare]) for (const [field, limit] of Object.entries(LIMITS)) assert.ok((entry[field] || '').length <= limit, field);
 });
 
+test('ui week: how the job was found comes from what Dennis said', () => {
+  const [a, b] = week([job('a', 14, { foundVia: 'LinkedIn' }), job('b', 15, { foundVia: 'A friend' })]).contacts;
+  assert.deepEqual([a.foundThrough, a.foundDetails], ['JobBoards', 'LinkedIn']);
+  assert.deepEqual([b.foundThrough, b.foundDetails], ['Other', 'A friend']);
+  assert.ok(!a.missing.includes('how Dennis found the job'));
+});
+
 test('ui week: an application that is not linked to a job is pointed out', () => {
   const result = week([job('a', 14)], [{ at: at(15), kind: 'application', summary: 'Applied to Acme' }]);
   assert.match(result.warnings.join(' '), /not linked to a job.*Acme/);

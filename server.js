@@ -49,6 +49,8 @@ app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpR
 // Job search memory (memory/README.md): its own key and database. Off unless JOB_MEMORY_KEY is set
 if (process.env.JOB_MEMORY_KEY) {
   app.use('/memory/mcp', require('./memory/mcp/route.js').createRouter());
+  // The dashboard has its own password. Off unless JOB_DASHBOARD_PASSWORD is set
+  if (process.env.JOB_DASHBOARD_PASSWORD) app.use('/memory/dashboard', require('./memory/api/route.js').createRouter());
 }
 
 

@@ -16,15 +16,16 @@ flowchart TB
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
-    DASH["Dashboard and REST routes<br/>(planned)"] -.-> SV
+    DASH["Dashboard<br/>/memory/dashboard"] --> API["api/<br/>password, inputs checked"]
+    API --> SV
     SV --> DB[("MongoDB Atlas<br/>job_memory")]
     SV --> CAL["Google Calendar<br/>follow-up reminders"]
     SV --> FEEDS["Public job feeds<br/>Greenhouse, Lever, Ashby,<br/>Workable, SmartRecruiters"]
 ```
 
 - **Two ways in, one database.** The live server and the desktop app load the same tools and services, so it doesn't matter which one a chat uses.
-- **Rules live in `services/`.** Tools only check their input and call a service. The dashboard will call the same services, so a rule is written once.
-- **Separate from Arwin.** It has its own database, login, key and route. It is off unless `JOB_MEMORY_KEY` is set.
+- **Rules live in `services/`.** Tools only check their input and call a service. The dashboard calls the same services, so a rule is written once.
+- **Separate from Arwin.** It has its own database, login, key and route. It is off unless `JOB_MEMORY_KEY` is set, and the dashboard also needs `JOB_DASHBOARD_PASSWORD`.
 - **Portable.** The skills are Claude's, but the data and rules are here, so another MCP client can use them.
 
 ## Functions
@@ -38,6 +39,7 @@ flowchart TB
 | Suggest people to meet, draft notes | `job-networking` | Schedule or chat | `get_network`, `find_contact`, `save_contact` |
 | Keep GitHub, LinkedIn and Indeed in line with the facts | `job-profiles` | Chat | `get_profile`, `update_profile` |
 | Weekly work search report | `job-search` | Chat | `get_ui_week`, `save_ui_filing` |
+| See everything on one screen, change a status, add a job | None | Browser | The same services, through `api/` |
 | Follow-ups and reminders | All of them | Every function above | `save_follow_up` |
 
 The skills are saved in Claude, not in this repository.
@@ -119,4 +121,5 @@ flowchart LR
 | 3. Career profile and documents | Live |
 | 4. Job search | Live, with its scheduled runs being tested |
 | 5. Networking and profiles | Live |
-| 6. REST routes, dashboard, add-application form, search across old notes | Planned |
+| 6. Dashboard and add-job form | Built, being tested |
+| Later: file uploads, search across old notes | Planned |

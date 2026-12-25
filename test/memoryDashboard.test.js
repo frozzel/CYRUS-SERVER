@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const { createRouter } = require('../memory/api/route');
+
+const PASSWORD = 'a-long-test-password';
+
+// Runs the dashboard with stand-in services: no database.
+async function withDashboard(services, run) {
+  const names = ['JOB_MEMORY_KEY', 'JOB_DASHBOARD_PASSWORD', 'MEMORY_LOG'];
+  const before = names.map((name) => process.env[name]);
+  Object.assign(process.env, { JOB_MEMORY_KEY: 'k'.repeat(64), JOB_DASHBOARD_PASSWORD: PASSWORD, MEMORY_LOG: 'off' });
+  const app = express().use(express.json()).use('/memory/dashboard', createRouter({ connect: async () => {}, services }));
+  const listener = await new Promise((resolve) => { const l = app.listen(0, '127.0.0.1', () => resolve(l)); });
+  const call = (path, { body, headers = {} } = {}) => fetch(`http://127.0.0.1:${listener.address().port}/memory/dashboard${path}`, body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1', ...headers }, body: JSON.stringify(body) } : { headers });
+  const signIn = async () => (await call('/api/sign-in', { body: { password: PASSWORD } })).headers.get('set-cookie');
+  try { await run({ call, signIn }); } finally {
+    listener.closeAllConnections();
+    listener.close();
+    names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; });
+  }
+}
+
+test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
+  const page = await call('/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('x-robots-tag'), /noindex/);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+
+  const set = await signIn();
+  assert.match(set, /HttpOnly; SameSite=Strict/);
+  const cookie = set.split(';')[0];
+  assert.equal((await call('/api/unemployment', { headers: { cookie } })).status, 200);
+  const [expires, signature] = cookie.split('=')[1].split('.');
+  assert.equal((await call('/api/unemployment', { headers: { cookie: `job_dashboard=${Number(expires) + 1000}.${signature}` } })).status, 401);
+  process.env.JOB_DASHBOARD_PASSWORD = 'another-long-password'; // a new password signs everyone out
+  assert.equal((await call('/api/unemployment', { headers: { cookie } })).status, 401);
+}));
+
+test('dashboard: wrong, missing and too short passwords are refused, then paused', () => withDashboard({}, async ({ call }) => {
+  process.env.JOB_DASHBOARD_PASSWORD = 'short';
+  assert.equal((await call('/api/sign-in', { body: { password: 'short' } })).status, 401);
+  process.env.JOB_DASHBOARD_PASSWORD = PASSWORD;
+  assert.equal((await call('/api/sign-in', { body: { password: { $ne: null } } })).status, 401);
+  for (let i = 0; i < 6; i++) assert.equal((await call('/api/sign-in', { body: { password: 'nope' } })).status, 401);
+  assert.equal((await call('/api/sign-in', { body: { password: PASSWORD } })).status, 429);
+}));
+
+test('dashboard: changes go to the shared logic, checked and only from the page', async () => {
+  const seen = [];
+  await withDashboard({
+    saveOpportunity: async (input) => { seen.push(input); return { saved: true }; },
+    getUiWeek: async () => { throw new Error('secret-host failed'); }
+  }, async ({ call, signIn }) => {
+    const cookie = (await signIn()).split(';')[0];
+    assert.equal((await call('/api/jobs/toast', { body: { status: 'interview' }, headers: { cookie } })).status, 200);
+    assert.equal((await call('/api/jobs/toast', { body: { status: 'interview' }, headers: { cookie, 'X-Dashboard': '' } })).status, 403);
+    assert.equal((await call('/api/jobs/toast', { body: { status: 'hired' }, headers: { cookie } })).status, 400);
+    assert.equal((await call('/api/jobs/toast', { body: { opportunityId: 'other' }, headers: { cookie } })).status, 400);
+    assert.match((await (await call('/api/jobs', { body: { company: 'Toast' }, headers: { cookie } })).json()).error, /needs "role"/);
+    const hidden = await call('/api/unemployment', { headers: { cookie } });
+    assert.equal(hidden.status, 500);
+    assert.doesNotMatch(await hidden.text(), /secret-host/);
+  });
+  assert.deepEqual(seen, [{ status: 'interview', opportunityId: 'toast', loggedBy: 'dashboard' }]);
+});

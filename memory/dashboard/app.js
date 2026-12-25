@@ -1,0 +1,370 @@
+// The dashboard page. It shows what the server sends and holds no rules of its
+// own. Everything is added as text, never as HTML: much of it was written by
+// other people.
+const app = document.getElementById('app');
+const sheet = document.getElementById('sheet');
+const toast = document.getElementById('toast');
+let data = null;
+let jobsView = { group: 'open', search: '' };
+let weekShown = null; // the Saturday on screen; empty means this week
+
+const LABELS = {
+  found: 'To decide', inquiry: 'Inquiry', resume_sent: 'Resume sent', applied: 'Applied', recruiter_screen: 'Recruiter screen', interview: 'Interview',
+  offer: 'Offer', not_selected: 'Not selected', declined: 'Skipped', stalled: 'Gone quiet', flagged: 'Likely scam'
+};
+const GROUPS = {
+  open: ['Open', ['inquiry', 'resume_sent', 'applied', 'recruiter_screen', 'interview', 'offer']],
+  found: ['To decide', ['found']],
+  over: ['Closed', ['not_selected', 'declined', 'stalled', 'flagged']],
+  all: ['All', Object.keys(LABELS)]
+};
+const TONES = { found: 'accent', offer: 'fresh', interview: 'fresh', recruiter_screen: 'fresh', applied: 'waiting', resume_sent: 'waiting' };
+
+/* ---- Small helpers ---- */
+function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (name === 'value') node.value = value;
+    else node.setAttribute(name === 'cls' ? 'class' : name, value === true ? '' : value);
+  }
+  node.append(...children.flat(3).filter((c) => c !== undefined && c !== null && c !== false && c !== '').map((c) => (c instanceof Node ? c : String(c))));
+  return node;
+}
+const eastern = (options) => { const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...options }); return (value) => (value ? f.format(new Date(value)) : ''); };
+const shortDay = eastern({ weekday: 'short', month: 'short', day: 'numeric' });
+const longDay = eastern({ weekday: 'long', month: 'long', day: 'numeric' });
+const dayTime = eastern({ weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// A plain day (YYYY-MM-DD) has no time zone, so it is read at midday.
+const plainDay = (day, format = shortDay) => format(`${day}T17:00:00Z`);
+const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const titleOf = (o) => [o.role || o.person, o.company].filter(Boolean).join(', ') || 'General';
+const withPerson = (o) => o.role && o.person && h('p', { cls: 'soft small' }, o.person);
+const needed = (missing) => missing.join(', ').replace('how he found', 'how you found');
+
+// Only real web links become links.
+function link(url, words) {
+  return /^https?:\/\//i.test(url || '') ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, words) : null;
+}
+
+let toastTimer;
+function say(message) {
+  toast.textContent = message;
+  if (sheet.open) sheet.append(toast); else document.body.append(toast); // stays above the open sheet
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.textContent = ''; }, 5000);
+}
+
+async function api(path, body) {
+  const res = await fetch(`api${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1' }, body: JSON.stringify(body) } : {});
+  const answer = await res.json().catch(() => ({ error: 'The server did not answer properly. Try again.' }));
+  if (res.status === 401 && path !== '/sign-in') { if (sheet.open) sheet.close(); showSignIn(); }
+  if (!res.ok) throw Object.assign(new Error(answer.error), { status: res.status });
+  return answer;
+}
+
+// Runs a change once, says what happened, and brings everything up to date.
+async function change(button, path, body, done, after) {
+  button.disabled = true;
+  try {
+    await api(path, body);
+    await load();
+    if (after) await after();
+    say(done);
+  } catch (err) { say(err.message); } finally { button.disabled = false; }
+}
+
+/* ---- Shared pieces ---- */
+const jobLink = (o, words = titleOf(o)) => (o.opportunityId ? h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `job/${o.opportunityId}`; } }, words) : words);
+const ticket = (tone, left, right, ...body) => h('article', { cls: `ticket ${tone}` }, h('div', { cls: 'top' }, h('span', {}, left), h('span', { cls: 'num' }, right)), h('div', { cls: 'body' }, body));
+const block = (title, items, empty) => (items.length || empty) && h('section', {}, h('h2', {}, title), items.length ? items : h('p', { cls: 'empty' }, empty));
+const rail = (items) => (items.length ? [h('div', { cls: 'rail' }, items)] : []);
+const rows = (items) => (items.length ? [h('ul', { cls: 'rows' }, items)] : []);
+const statusTag = (status) => h('span', { cls: `tag ${TONES[status] || 'plain'}` }, LABELS[status] || status);
+
+function followUpActions(f, after) {
+  const about = { opportunityId: f.opportunityId, contactId: f.contactId };
+  const who = f.person || f.company || 'this';
+  return h('div', { cls: 'actions' },
+    h('button', { type: 'button', 'aria-label': `Done: ${f.what}`, onclick: (e) => change(e.currentTarget, '/follow-ups', { action: 'done', ...about }, `Follow-up with ${who} is done.`, after) }, 'Done'),
+    h('button', { type: 'button', 'aria-label': `Move 3 working days: ${f.what}`, onclick: (e) => change(e.currentTarget, '/follow-ups', { action: 'set', ...about, inWorkingDays: 3 }, `Moved. The reminder for ${who} is 3 working days from now.`, after) }, 'In 3 working days'));
+}
+
+/* ---- Today ---- */
+function headline(b) {
+  const parts = [
+    b.needsReply.length && `${count(b.needsReply.length, 'message')} to answer`,
+    b.dueNow.length && `${count(b.dueNow.length, 'follow-up')} due`,
+    b.toDecide.length && `${count(b.toDecide.length, 'job')} to decide on`
+  ].filter(Boolean);
+  if (!parts.length) return 'Nothing is waiting for you today.';
+  const last = parts.pop();
+  return `You have ${parts.length ? `${parts.join(', ')} and ${last}` : last}.`;
+}
+
+function today() {
+  const b = data.briefing;
+  const week = b.unemployment.thisWeek;
+  const lastWeek = b.unemployment.lastFinishedWeek;
+  const check = b.lastInboxCheck;
+  const soon = addDays(b.today, 7);
+  const coming = b.comingUp.filter((f) => new Date(f.dueAt) < new Date(`${soon}T23:59:00Z`));
+  return [
+    h('div', { cls: 'lead' },
+      h('p', { cls: 'soft' }, plainDay(b.today, longDay)),
+      h('h1', {}, headline(b)),
+      h('p', { cls: 'soft' },
+        `This week for unemployment: ${count(week.employers, 'new employer')} on ${count(week.days, 'day')}${week.requirementMet ? ', enough to report.' : '. Georgia asks for 3 on 3 different days.'}`,
+        !lastWeek.filed && ' Last week is not filed yet.'),
+      check && h('p', { cls: 'soft small' }, `Messages last checked ${dayTime(check.startedAt)}.`, check.notReached.length ? ` Not reached: ${check.notReached.join(', ')}.` : '')),
+    block('Answer these', rail(b.needsReply.map((m) => ticket('late', m.person || 'Someone new', shortDay(m.at),
+      h('h3', {}, jobLink(m)), h('p', {}, m.summary), h('div', { cls: 'actions' }, link(m.link, 'Open the message'), m.draftReady && h('span', { cls: 'soft small' }, 'A draft reply is ready')))))),
+    block('Follow up now', rail(b.dueNow.map((f) => ticket(f.overdue ? 'late' : 'waiting', f.overdue ? 'Overdue' : 'Due today', shortDay(f.dueAt),
+      h('h3', {}, jobLink(f)), withPerson(f), h('p', {}, f.what), followUpActions(f))))),
+    block('Interviews', rows(b.interviews.map((i) => h('li', {}, h('span', { cls: 'num' }, dayTime(i.at)), h('div', {}, jobLink(i), h('p', { cls: 'soft' }, i.summary)), link(i.link, 'Open'))))),
+    block('Decide on these jobs', rail(b.toDecide.map((o) => ticket('accent', o.company, `found ${plainDay(o.foundOn)}`,
+      h('h3', {}, jobLink(o, o.role)), h('p', { cls: 'soft small' }, [o.pay, o.location].filter(Boolean).join(' · ')), h('p', {}, o.why),
+      h('div', { cls: 'actions' }, link(o.postingUrl, 'Read the posting'),
+        h('button', { type: 'button', 'aria-label': `I applied: ${titleOf(o)}`, onclick: () => showForm(o, { status: 'applied', appliedAt: b.today }) }, 'I applied'),
+        h('button', { type: 'button', 'aria-label': `Skip: ${titleOf(o)}`, onclick: (e) => change(e.currentTarget, `/jobs/${o.opportunityId}`, { status: 'declined' }, `Skipped ${titleOf(o)}.`) }, 'Skip')))))),
+    block('Missing details', rows(b.missingDetails.map((o) => h('li', {}, h('span', { cls: 'soft' }, 'Still needed'), h('div', {}, jobLink(o), h('p', { cls: 'soft' }, needed(o.missing))), h('button', { type: 'button', onclick: () => showForm(o) }, 'Fill in'))))),
+    block('Coming up in the next 7 days', rows(coming.map((f) => h('li', {}, h('span', { cls: 'num' }, shortDay(f.dueAt)), h('div', {}, jobLink(f), h('p', { cls: 'soft' }, f.what)))))
+      , 'No reminders in the next 7 days.')
+  ];
+}
+
+/* ---- Jobs ---- */
+function jobs() {
+  const quiet = new Map(data.briefing.waiting.map((w) => [w.opportunityId, w]));
+  const list = h('div');
+  const draw = () => {
+    const words = jobsView.search.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = data.jobs.filter((o) => GROUPS[jobsView.group][1].includes(o.status) && words.every((w) => `${o.company} ${o.via || ''} ${o.role || ''}`.toLowerCase().includes(w)));
+    list.replaceChildren(found.length
+      ? h('div', { cls: 'table' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Job', 'Status', 'Applied', 'Last heard', 'Pay and place'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, found.map((o) => {
+          const w = quiet.get(o.opportunityId);
+          return h('tr', {},
+            h('td', {}, h('strong', {}, jobLink(o, o.role || 'No specific role')), h('div', { cls: 'soft' }, o.company, o.via ? ` via ${o.via}` : '')),
+            h('td', {}, statusTag(o.status)),
+            h('td', { cls: 'num', 'data-label': 'Applied' }, o.appliedAt && shortDay(o.appliedAt)),
+            h('td', { cls: 'num', 'data-label': 'Last heard' }, w && (w.daysQuiet ? `${count(w.daysQuiet, 'day')} ago` : 'Today')),
+            h('td', { cls: 'soft small' }, [o.pay, o.location].filter(Boolean).join(' · ')));
+        }))))
+      : h('p', { cls: 'empty' }, words.length ? 'No job matches that search.' : 'No jobs here yet.'));
+  };
+  draw();
+  const filters = Object.entries(GROUPS).map(([group, [label, statuses]]) => h('button', {
+    type: 'button', 'aria-pressed': String(jobsView.group === group),
+    onclick: () => { jobsView.group = group; filters.forEach((f, i) => f.setAttribute('aria-pressed', String(Object.keys(GROUPS)[i] === group))); draw(); }
+  }, `${label} (${data.jobs.filter((o) => statuses.includes(o.status)).length})`));
+  return [h('h1', {}, 'Jobs'), h('div', { cls: 'filters' }, filters,
+    h('input', { type: 'search', placeholder: 'Company or job title', 'aria-label': 'Search jobs', value: jobsView.search, oninput: (e) => { jobsView.search = e.target.value; draw(); } })), list];
+}
+
+/* ---- People ---- */
+function people() {
+  const n = data.network;
+  const person = (p, when, note) => h('li', {}, h('span', { cls: 'num' }, when), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')), note && h('p', { cls: 'pre' }, note)), link(p.linkedinUrl, 'LinkedIn'));
+  const ago = (days) => (days === undefined ? '' : days ? `${count(days, 'day')} ago` : 'Today');
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'People'), h('p', { cls: 'soft' }, `${n.totals.connected} connected and ${n.totals.pending} requests waiting. To write to someone, ask Claude for a draft.`)),
+    block('You owe an answer', rows(n.owedAnAnswer.map((p) => person(p, shortDay(p.theyWroteOn), p.summary)))),
+    block('Suggested, waiting for your yes', rows(n.suggestedNotDecided.map((p) => person(p, shortDay(p.suggestedOn), p.notes)))),
+    block('Connected, no message saved yet', rows(n.connectedNotWrittenTo.map((p) => person(p, shortDay(p.connectedOn), p.lastNote || p.notes)))),
+    block('Waiting for their answer', rows(n.waitingForAnswer.map((p) => person(p, ago(p.days), p.summary))), 'Nobody owes you an answer.'),
+    block('Requests not accepted yet', rows(n.pendingRequests.map((p) => person(p, ago(p.days))))),
+    block('Jobs where you know no one', rows(n.jobsWithNoOneInside.map((o) => h('li', {}, statusTag(o.status), h('div', {}, jobLink(o))))))
+  ];
+}
+
+/* ---- Unemployment ---- */
+const UI_FIELDS = [['date', 'Date of contact'], ['activity', 'Activity'], ['method', 'Method'], ['employer', 'Employer'], ['street', 'Street'], ['suite', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'Zip'], ['phone', 'Phone'], ['website', 'Website'],
+  ['foundThrough', 'Found through'], ['foundDetails', 'Details'], ['contactType', 'Type of contact'], ['jobDetails', 'Job details'], ['jobOffered', 'Job offered']];
+
+async function unemployment() {
+  const w = await api(`/unemployment?date=${weekShown || data.briefing.today}`);
+  const go = (n) => () => { weekShown = addDays(w.weekEnding, n); show(); };
+  const copy = async (value) => { try { await navigator.clipboard.writeText(value); say(`Copied: ${value}`); } catch { say('Copying is blocked here. Select the text instead.'); } };
+  return [
+    h('div', { cls: 'lead' },
+      h('h1', {}, `Week of ${plainDay(w.weekStart)} to ${plainDay(w.weekEnding)}`),
+      h('p', { cls: 'soft' }, w.alreadyFiled ? `Filed ${plainDay(w.alreadyFiled.submittedOn)}. Confirmation ${w.alreadyFiled.confirmation}.` : `${count(w.employers, 'new employer')} on ${count(w.days, 'day')}. ${w.requirementMet ? 'That is enough to report.' : 'Georgia asks for 3 on 3 different days.'}`),
+      h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: go(-7) }, 'Week before'), h('button', { type: 'button', disabled: !w.weekIsOver, onclick: go(7) }, 'Week after'))),
+    w.warnings.length > 0 && !w.alreadyFiled && h('ul', { cls: 'card warn' }, w.warnings.map((t) => h('li', {}, t))),
+    block('Contacts to report', rail(w.contacts.map((c) => ticket(c.missing.length && !w.alreadyFiled ? 'waiting' : 'fresh', c.employer, c.date,
+      h('h3', {}, jobLink(c, c.jobDetails)),
+      h('dl', { cls: 'facts small' }, UI_FIELDS.filter(([field]) => c[field]).map(([field, label]) => [h('dt', {}, label), h('dd', {}, h('button', { cls: 'link', type: 'button', title: 'Copy', 'aria-label': `Copy ${label}: ${c[field]}`, onclick: () => copy(c[field]) }, c[field]))])),
+      c.missing.length > 0 && !w.alreadyFiled && h('p', { cls: 'error small' }, `Missing: ${needed(c.missing)}`)))), 'No employer contacts this week yet.'),
+    w.contacts.length > 0 && h('p', { cls: 'soft small' }, 'Tap a value to copy it into MyUI. After you submit, give Claude the confirmation number so the week is marked as filed.'),
+    w.alsoPossible.length > 0 && block('Could also be reported', rows(w.alsoPossible.map((c) => h('li', {}, h('span', { cls: 'num' }, c.date), h('div', {}, jobLink(c, c.name)))))),
+    w.leftOut.length > 0 && h('details', { cls: 'card' }, h('summary', {}, `Left out (${w.leftOut.length})`), h('ul', {}, w.leftOut.map((c) => h('li', { cls: 'soft' }, `${c.name}: ${c.why}`))))
+  ];
+}
+
+/* ---- One job ---- */
+function openSheet(title, ...content) {
+  toast.textContent = '';
+  document.body.append(toast);
+  sheet.replaceChildren(h('div', { cls: 'sheet' }, h('header', {}, h('h1', { id: 'sheet-title', tabindex: '-1' }, title), h('button', { type: 'button', onclick: () => sheet.close() }, 'Close')), content));
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+  sheet.querySelector('#sheet-title').focus();
+}
+
+async function showJob(id) {
+  let file;
+  try { file = await api(`/jobs/${encodeURIComponent(id)}`); } catch (err) { say(err.message); return; }
+  const o = file.job;
+  const again = () => showJob(id);
+  const members = file.people.map((p) => p.contactId);
+  const mine = [...data.briefing.dueNow, ...data.briefing.comingUp].filter((f) => f.opportunityId === id || (!f.opportunityId && members.includes(f.contactId)));
+
+  const status = h('select', { id: 'status' }, data.statuses.map((s) => h('option', { value: s, selected: s === o.status }, LABELS[s] || s)));
+  const hint = h('p', { cls: 'soft small' });
+  const save = h('button', { type: 'button', cls: 'main', disabled: true, onclick: (e) => change(e.currentTarget, `/jobs/${id}`, { status: status.value }, `Status is now ${LABELS[status.value]}.`, again) }, 'Save status');
+  status.addEventListener('change', () => {
+    save.disabled = status.value === o.status;
+    hint.textContent = status.value === 'applied' && !o.appliedAt ? 'This records today as the day you applied. For another day, use Edit details.'
+      : ['not_selected', 'declined'].includes(status.value) ? 'This also closes its reminders.' : '';
+  });
+
+  const note = h('textarea', { id: 'note', maxlength: '1000' });
+  let noteId = crypto.randomUUID();
+  const fact = (label, value) => value && [h('dt', {}, label), h('dd', {}, value)];
+  openSheet(o.role || 'No specific role',
+    h('p', { cls: 'soft' }, o.company, o.via ? ` via ${o.via}` : '', o.statusNote ? `. ${o.statusNote}` : ''),
+    h('div', { cls: 'card' }, h('label', { for: 'status' }, 'Status'), status, hint, h('div', { cls: 'actions' }, save, h('button', { type: 'button', onclick: () => showForm(o) }, 'Edit details'))),
+    file.missing.length > 0 && h('p', { cls: 'card warn' }, `Still needed: ${needed(file.missing)}.`),
+    h('dl', { cls: 'card facts' },
+      fact('Applied', o.appliedAt && shortDay(o.appliedAt)), fact('Pay', o.pay), fact('Place', [o.location, o.workMode].filter(Boolean).join(', ')),
+      fact('Resume sent', o.resume && (link(o.resume.url, o.resume.version || 'Open') || o.resume.version)), fact('Cover letter', link(o.coverLetterUrl, 'Open')), fact('Posting', link(o.postingUrl, 'Open')),
+      fact('Found on', o.foundVia), fact('Address', o.employerAddress)),
+    mine.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), mine.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
+    block('People', rows(file.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, p.onThisJob ? 'On this job' : 'Same company'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.phone, ...(p.emails || [])].filter(Boolean).join(' · ')), p.notes && h('p', { cls: 'pre small' }, p.notes)), link(p.linkedinUrl, 'LinkedIn'))))),
+    h('section', {}, h('h2', {}, 'History'),
+      h('div', { cls: 'card' }, h('label', { for: 'note' }, 'Add a note'), note, h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: (e) => {
+        if (!note.value.trim()) { note.focus(); return; }
+        change(e.currentTarget, `/jobs/${id}/notes`, { summary: note.value.trim(), noteId }, 'Note saved.', () => { noteId = crypto.randomUUID(); return again(); });
+      } }, 'Save note'))),
+      rows(file.history.map((e) => h('li', {}, h('span', { cls: 'num' }, shortDay(e.at)), h('p', {}, e.summary), link(e.link, 'Open'))))),
+    o.jobDescription && h('details', { cls: 'card' }, h('summary', {}, 'Job description'), h('p', { cls: 'pre' }, o.jobDescription)),
+    file.otherJobsThere.length > 0 && block('Other jobs there', rows(file.otherJobsThere.map((j) => h('li', {}, statusTag(j.status), h('div', {}, jobLink(j, j.role)))))));
+}
+
+/* ---- Adding and editing ---- */
+const FORM = [
+  ['company', 'Company'], ['role', 'Job title'], ['status', 'Status', 'status'], ['appliedAt', 'Day you applied', 'date'],
+  ['via', 'Agency, if there is one'], ['foundVia', 'Where you found it'], ['postingUrl', 'Link to the posting', 'url'], ['resumeVersion', 'Which resume you sent'],
+  ['resumeUrl', 'Link to that resume', 'url'], ['coverLetterUrl', 'Link to the cover letter', 'url'], ['pay', 'Pay as listed'], ['location', 'Where the work is'],
+  ['employerAddress', 'Employer street address, city, state, zip and phone', 'wide'], ['jobDescription', 'Job description, pasted in full', 'long']
+];
+
+async function showForm(job, start = {}) {
+  let o = {};
+  if (job?.opportunityId) {
+    try { o = (await api(`/jobs/${encodeURIComponent(job.opportunityId)}`)).job; } catch (err) { say(err.message); return; }
+  }
+  const before = { ...o, resumeVersion: o.resume?.version, resumeUrl: o.resume?.url, appliedAt: o.appliedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(o.appliedAt)) : '' };
+  if (!o.opportunityId) before.status = 'applied';
+  const now = { ...before, ...(!o.opportunityId && { appliedAt: data.briefing.today }), ...start };
+  const inputs = {};
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const fields = FORM.map(([name, label, kind]) => {
+    const required = name === 'company' || name === 'role';
+    inputs[name] = kind === 'status' ? h('select', { name }, data.statuses.map((s) => h('option', { value: s, selected: s === now.status }, LABELS[s] || s)))
+      : kind === 'long' ? h('textarea', { name, value: now[name] || '', maxlength: '20000' })
+        : h('input', { name, type: ['date', 'url'].includes(kind) ? kind : 'text', value: now[name] || '', required, max: kind === 'date' && data.briefing.today });
+    return h('label', { cls: ['wide', 'long'].includes(kind) && 'wide' }, label, inputs[name]);
+  });
+  const save = h('button', { cls: 'main' }, o.opportunityId ? 'Save details' : 'Add job');
+  const submit = async (e) => {
+    e.preventDefault();
+    // Only what changed is sent. An emptied box is left as it was, so nothing is erased by accident.
+    const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])
+      .filter(([name, value]) => value && (value !== (before[name] || '') || (!o.opportunityId && name === 'status'))));
+    if (!o.opportunityId && body.status !== 'applied') delete body.appliedAt;
+    if (!Object.keys(body).length) { problem.textContent = 'Nothing has changed.'; return; }
+    save.disabled = true;
+    try {
+      const { opportunityId, missing } = await api(o.opportunityId ? `/jobs/${o.opportunityId}` : '/jobs', body);
+      await load();
+      if (location.hash === `#job/${opportunityId}`) await showJob(opportunityId); else location.hash = `job/${opportunityId}`;
+      say(missing.length ? `Saved. Still needed: ${needed(missing)}.` : 'Saved. Nothing is missing.');
+    } catch (err) { problem.textContent = err.message; save.disabled = false; }
+  };
+  openSheet(o.opportunityId ? `Edit ${o.role || o.company}` : 'Add a job',
+    h('p', { cls: 'soft' }, 'For interview prep, save the exact resume you sent and the full job description. Upload files to Google Drive first, then paste the links here.'),
+    h('form', { cls: 'card', onsubmit: submit }, h('div', { cls: 'form' }, fields), problem, h('div', { cls: 'actions' }, save)));
+}
+
+/* ---- Frame ---- */
+const PAGES = { today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], unemployment: ['Unemployment', unemployment] };
+let page = 'today';
+
+async function show() {
+  const content = await PAGES[page][1]();
+  document.title = `${PAGES[page][0]} · Job search`;
+  app.replaceChildren(
+    h('header', { cls: 'bar' },
+      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-current': id === page && 'page' }, label))),
+      h('div', { cls: 'tools' }, h('button', { type: 'button', onclick: () => showForm() }, 'Add job'), h('button', { type: 'button', onclick: signOut }, 'Sign out'))),
+    h('main', {}, content.filter(Boolean)));
+}
+
+async function load() {
+  data = await api('/overview');
+  await show();
+}
+
+async function route() {
+  if (!data) return;
+  const [name, id] = location.hash.slice(1).split('/');
+  if (name === 'job' && id) { await showJob(decodeURIComponent(id)); return; }
+  if (sheet.open) sheet.close();
+  page = PAGES[name] ? name : 'today';
+  try { await show(); window.scrollTo(0, 0); } catch (err) { say(err.message); }
+}
+
+async function signOut() {
+  try { await api('/sign-out', {}); } catch { /* signed out here either way */ }
+  data = null;
+  showSignIn();
+}
+
+function showSignIn() {
+  data = null;
+  const password = h('input', { type: 'password', id: 'password', autocomplete: 'current-password', required: true });
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const button = h('button', { cls: 'main' }, 'Sign in');
+  document.title = 'Job search';
+  app.replaceChildren(h('main', { cls: 'signin' }, h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    try { await api('/sign-in', { password: password.value }); await start(); } catch (err) { problem.textContent = err.message; button.disabled = false; password.select(); }
+  } }, h('h1', {}, 'Job search'), h('label', {}, 'Dashboard password', password), problem, button)));
+  password.focus();
+}
+
+async function start() {
+  try { await load(); await route(); } catch (err) {
+    if (err.status !== 401) app.replaceChildren(h('main', {}, h('p', { cls: 'error' }, err.message), h('div', {}, h('button', { type: 'button', onclick: start }, 'Try again'))));
+  }
+}
+
+// Closing a job goes back to the page it was opened from, without adding to the history.
+sheet.addEventListener('close', () => {
+  document.body.append(toast);
+  if (location.hash.startsWith('#job/')) history.replaceState(null, '', `#${page}`);
+});
+window.addEventListener('hashchange', route);
+// Coming back to the tab later: get the latest, unless something is being typed.
+let seen = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { seen = Date.now(); return; }
+  if (data && !sheet.open && Date.now() - seen > 5 * 60 * 1000) load().catch((err) => say(err.message));
+});
+start();

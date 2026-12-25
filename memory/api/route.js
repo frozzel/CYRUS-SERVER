@@ -1,0 +1,92 @@
+// The dashboard, mounted at /memory/dashboard in server.js: a page and the JSON
+// it needs. Like the MCP tools, it only checks input and calls memory/services.
+const path = require('path');
+const express = require('express');
+const db = require('../db');
+const log = require('../log');
+const realServices = require('../services');
+const { safeMessage } = require('../services/errors');
+const { validate } = require('../mcp/validate');
+const { STATUSES, WORK_MODES } = require('../models/fields');
+const { createSignIn, signOut, requireSignIn } = require('./session');
+
+const PAGE = path.join(__dirname, '..', 'dashboard');
+const BY = 'dashboard';
+
+const text = { type: 'string' };
+const object = (properties, required = []) => ({ type: 'object', properties, required });
+const JOB = {
+  status: { type: 'string', enum: STATUSES }, statusNote: text, appliedAt: text, company: text, via: text, role: text, reqId: text,
+  resumeVersion: text, resumeUrl: text, coverLetterUrl: text, jobDescription: text, postingUrl: text, foundVia: text,
+  employerAddress: text, location: text, workMode: { type: 'string', enum: WORK_MODES }, pay: text
+};
+const NEW_JOB = object(JOB, ['company', 'role']);
+const JOB_CHANGE = object(JOB);
+const NOTE = object({ summary: text, noteId: text }, ['summary', 'noteId']);
+const FOLLOW_UP = object({
+  action: { type: 'string', enum: ['set', 'done'] }, opportunityId: text, contactId: text, what: text, inWorkingDays: { type: 'integer' }
+}, ['action']);
+
+function headers(req, res, next) {
+  res.set({
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer'
+  });
+  next();
+}
+
+// Another website can't add this header, so it can't make a signed-in browser change anything.
+function fromOurPage(req, res, next) {
+  if (req.method === 'GET' || req.get('x-dashboard') === '1') return next();
+  return res.status(403).json({ error: 'Not allowed.' });
+}
+
+// Tests pass their own connect and services.
+function createRouter({ connect = db.connect, services = realServices } = {}) {
+  const api = express.Router();
+  const answer = (name, run) => async (req, res) => {
+    const started = Date.now();
+    try {
+      log.step(`dashboard ${name}`);
+      await connect();
+      res.json(await run(req));
+      log.ok(`dashboard ${name} finished`, { ms: Date.now() - started });
+    } catch (err) {
+      const { message, known } = safeMessage(err);
+      log.fail(`dashboard ${name} failed`, { reason: err.message });
+      res.status(known ? 400 : 500).json({ error: message });
+    }
+  };
+
+  api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, fromOurPage);
+  api.post('/sign-in', createSignIn());
+  api.post('/sign-out', signOut);
+  api.use(requireSignIn);
+  api.get('/overview', answer('overview', async () => {
+    const [briefing, jobs, network] = await Promise.all([services.getBriefing({ days: 30 }), services.listOpportunities(), services.getNetwork()]);
+    return { briefing, jobs, network, statuses: STATUSES };
+  }));
+  api.get('/jobs/:id', answer('job', (req) => services.getOpportunity({ opportunityId: req.params.id })));
+  api.post('/jobs', answer('add job', (req) => services.saveOpportunity({ ...validate(NEW_JOB, req.body || {}), loggedBy: BY })));
+  api.post('/jobs/:id', answer('change job', (req) => services.saveOpportunity({ ...validate(JOB_CHANGE, req.body || {}), opportunityId: req.params.id, loggedBy: BY })));
+  // The page makes the noteId, so a double click saves one note.
+  api.post('/jobs/:id/notes', answer('note', async (req) => {
+    const { summary, noteId } = validate(NOTE, req.body || {});
+    const { saved } = await services.logEvent({ source: 'manual', sourceId: `dashboard-${noteId}`.slice(0, 100), at: new Date().toISOString(), kind: 'note', opportunityId: req.params.id, summary, loggedBy: BY });
+    return { saved };
+  }));
+  api.post('/follow-ups', answer('follow-up', async (req) => {
+    const { result, followUp, calendar } = await services.saveFollowUp({ ...validate(FOLLOW_UP, req.body || {}), createdBy: BY });
+    return { result, calendar, dueAt: followUp?.dueAt };
+  }));
+  api.get('/unemployment', answer('unemployment week', (req) => services.getUiWeek(typeof req.query.date === 'string' ? { date: req.query.date } : {})));
+  api.use((req, res) => res.status(404).json({ error: 'There is nothing here.' }));
+
+  const router = express.Router();
+  router.use(headers);
+  router.use('/api', api);
+  router.use(express.static(PAGE)); // adds the last slash to the address by itself; holds no personal data
+  return router;
+}
+
+module.exports = { createRouter };

@@ -86,6 +86,7 @@ A private assistant for my own job search, kept fully separate from Arwin (its o
 - **Finds** new openings by reading target companies' public job feeds, and never shows the same one twice.
 - **Reminds** by putting follow-ups on Google Calendar and closing them when a reply arrives.
 - **Checks facts** against one career profile, so resumes and messages don't invent anything.
+- **Shows** it all on a private, password-protected dashboard.
 - **Asks first.** Its 19 tools can't send a message, submit an application or delete a record.
 
 [System map](memory/SYSTEM_MAP.md) · [Setup and commands](memory/README.md)

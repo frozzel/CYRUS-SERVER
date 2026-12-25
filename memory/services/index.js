@@ -1,4 +1,4 @@
-// The shared logic. MCP tools and the future dashboard both call these.
+// The shared logic. MCP tools and the dashboard both call these.
 const { findContact } = require('./contacts');
 const { logEvent } = require('./events');
 const { missingDocuments } = require('./documents');
@@ -7,10 +7,11 @@ const { startInboxRun, finishInboxRun } = require('./inboxRuns');
 const { getUiWeek, saveUiFiling } = require('./uiWeek');
 const { saveOpportunity } = require('./opportunities');
 const { getOpportunity } = require('./jobFile');
+const { listOpportunities } = require('./jobList');
 const { getBriefing } = require('./briefing');
 const { getProfile, updateProfile } = require('./profile');
 const { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany } = require('./scout');
 const { saveContact, getNetwork } = require('./network');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, listOpportunities, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, MemoryError };

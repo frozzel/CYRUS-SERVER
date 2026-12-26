@@ -76,6 +76,17 @@ async function change(button, path, body, done, after) {
   } catch (err) { say(err.message); } finally { button.disabled = false; }
 }
 
+// Sends one PDF as it is.
+async function upload(jobId, kind, file) {
+  const res = await fetch(`api/jobs/${encodeURIComponent(jobId)}/files?${new URLSearchParams({ kind, name: file.name })}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf', 'X-Dashboard': '1' }, body: file });
+  const answer = await res.json().catch(() => ({ error: 'The server did not answer properly. Try again.' }));
+  if (res.status === 401) { if (sheet.open) sheet.close(); showSignIn(); }
+  if (!res.ok) throw new Error(answer.error);
+  return answer;
+}
+const fileLink = (id, words) => id && h('a', { href: `api/files/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, words);
+const both = (a, b) => (a && b ? [a, ' · ', b] : a || b);
+
 /* ---- Shared pieces ---- */
 const jobLink = (o, words = titleOf(o)) => (o.opportunityId ? h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `job/${o.opportunityId}`; } }, words) : words);
 const ticket = (tone, left, right, ...body) => h('article', { cls: `ticket ${tone}` }, h('div', { cls: 'top' }, h('span', {}, left), h('span', { cls: 'num' }, right)), h('div', { cls: 'body' }, body));
@@ -241,7 +252,8 @@ async function showJob(id) {
     file.missing.length > 0 && h('p', { cls: 'card warn' }, `Still needed: ${needed(file.missing)}.`),
     h('dl', { cls: 'card facts' },
       fact('Applied', o.appliedAt && shortDay(o.appliedAt)), fact('Pay', o.pay), fact('Place', [o.location, o.workMode].filter(Boolean).join(', ')),
-      fact('Resume sent', o.resume && (link(o.resume.url, o.resume.version || 'Open') || o.resume.version)), fact('Cover letter', link(o.coverLetterUrl, 'Open')), fact('Posting', link(o.postingUrl, 'Open')),
+      fact('Resume sent', o.resume && (both(fileLink(o.resume.fileId, o.resume.version || 'Uploaded file'), link(o.resume.url, o.resume.fileId ? 'Drive link' : o.resume.version || 'Open')) || o.resume.version)),
+      fact('Cover letter', both(fileLink(o.coverLetterFileId, 'Uploaded file'), link(o.coverLetterUrl, o.coverLetterFileId ? 'Drive link' : 'Open'))), fact('Posting', link(o.postingUrl, 'Open')),
       fact('Found on', o.foundVia), fact('Address', o.employerAddress)),
     mine.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), mine.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
     block('People', rows(file.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, p.onThisJob ? 'On this job' : 'Same company'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.phone, ...(p.emails || [])].filter(Boolean).join(' · ')), p.notes && h('p', { cls: 'pre small' }, p.notes)), link(p.linkedinUrl, 'LinkedIn'))))),
@@ -259,7 +271,8 @@ async function showJob(id) {
 const FORM = [
   ['company', 'Company'], ['role', 'Job title'], ['status', 'Status', 'status'], ['appliedAt', 'Day you applied', 'date'],
   ['via', 'Agency, if there is one'], ['foundVia', 'Where you found it'], ['postingUrl', 'Link to the posting', 'url'], ['resumeVersion', 'Which resume you sent'],
-  ['resumeUrl', 'Link to that resume', 'url'], ['coverLetterUrl', 'Link to the cover letter', 'url'], ['pay', 'Pay as listed'], ['location', 'Where the work is'],
+  ['resumeFile', 'Resume you sent (PDF)', 'file'], ['coverLetterFile', 'Cover letter you sent (PDF)', 'file'],
+  ['resumeUrl', 'Or a link to that resume', 'url'], ['coverLetterUrl', 'Or a link to the cover letter', 'url'], ['pay', 'Pay as listed'], ['location', 'Where the work is'],
   ['employerAddress', 'Employer street address, city, state, zip and phone', 'wide'], ['jobDescription', 'Job description, pasted in full', 'long']
 ];
 
@@ -276,28 +289,37 @@ async function showForm(job, start = {}) {
   const fields = FORM.map(([name, label, kind]) => {
     const required = name === 'company' || name === 'role';
     inputs[name] = kind === 'status' ? h('select', { name }, data.statuses.map((s) => h('option', { value: s, selected: s === now.status }, LABELS[s] || s)))
+      : kind === 'file' ? h('input', { name, type: 'file', accept: 'application/pdf,.pdf' })
       : kind === 'long' ? h('textarea', { name, value: now[name] || '', maxlength: '20000' })
         : h('input', { name, type: ['date', 'url'].includes(kind) ? kind : 'text', value: now[name] || '', required, max: kind === 'date' && data.briefing.today });
     return h('label', { cls: ['wide', 'long'].includes(kind) && 'wide' }, label, inputs[name]);
   });
   const save = h('button', { cls: 'main' }, o.opportunityId ? 'Save details' : 'Add job');
+  let saved = null; // if a file fails after the job was added, trying again must not add the job twice
   const submit = async (e) => {
     e.preventDefault();
     // Only what changed is sent. An emptied box is left as it was, so nothing is erased by accident.
-    const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])
+    const files = [['resume', inputs.resumeFile.files[0]], ['cover_letter', inputs.coverLetterFile.files[0]]].filter(([, file]) => file);
+    const tooBig = files.find(([, file]) => file.size > 5 * 1024 * 1024);
+    if (tooBig) { problem.textContent = `${tooBig[1].name} is larger than 5 MB.`; return; }
+    const body = Object.fromEntries(Object.entries(inputs).filter(([, input]) => input.type !== 'file').map(([name, input]) => [name, input.value.trim()])
       .filter(([name, value]) => value && (value !== (before[name] || '') || (!o.opportunityId && name === 'status'))));
     if (!o.opportunityId && body.status !== 'applied') delete body.appliedAt;
-    if (!Object.keys(body).length) { problem.textContent = 'Nothing has changed.'; return; }
+    if (!Object.keys(body).length && !files.length) { problem.textContent = 'Nothing has changed.'; return; }
     save.disabled = true;
     try {
-      const { opportunityId, missing } = await api(o.opportunityId ? `/jobs/${o.opportunityId}` : '/jobs', body);
+      if (!saved || Object.keys(body).length) saved = await api(saved || o.opportunityId ? `/jobs/${saved?.opportunityId || o.opportunityId}` : '/jobs', body);
+      const { opportunityId } = saved;
+      const unreadable = [];
+      for (const [kind, file] of files) if (!(await upload(opportunityId, kind, file)).readable) unreadable.push(file.name);
       await load();
       if (location.hash === `#job/${opportunityId}`) await showJob(opportunityId); else location.hash = `job/${opportunityId}`;
-      say(missing.length ? `Saved. Still needed: ${needed(missing)}.` : 'Saved. Nothing is missing.');
-    } catch (err) { problem.textContent = err.message; save.disabled = false; }
+      const left = files.some(([kind]) => kind === 'resume') ? saved.missing.filter((m) => m !== 'resume') : saved.missing;
+      say(unreadable.length ? `Saved, but ${unreadable.join(' and ')} is a picture, so Claude can't read it.` : left.length ? `Saved. Still needed: ${needed(left)}.` : 'Saved. Nothing is missing.');
+    } catch (err) { problem.textContent = /already saved as/.test(err.message) ? 'This job is already saved. Find it under Jobs, open it and use Edit details.' : err.message; save.disabled = false; }
   };
   openSheet(o.opportunityId ? `Edit ${o.role || o.company}` : 'Add a job',
-    h('p', { cls: 'soft' }, 'For interview prep, save the exact resume you sent and the full job description. Upload files to Google Drive first, then paste the links here.'),
+    h('p', { cls: 'soft' }, 'For interview prep, save the exact resume you sent and the full job description. A new upload never replaces an older one.'),
     h('form', { cls: 'card', onsubmit: submit }, h('div', { cls: 'form' }, fields), problem, h('div', { cls: 'actions' }, save)));
 }
 

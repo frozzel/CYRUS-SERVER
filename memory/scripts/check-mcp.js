@@ -12,7 +12,8 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company, StoredFile } = require('../models');
+const { saveFile, mergeContacts } = require('../services');
 const { createRouter } = require('../mcp/route');
 const { MIN_LENGTH } = require('../mcp/auth');
 const { TOOLS } = require('../mcp/tools');
@@ -25,6 +26,18 @@ let failed = 0;
 let runId;
 const TEST_WEEK = '2000-01-01'; // a Saturday no real filing can have
 
+// The smallest PDF with a line of text in it.
+function testPdf(words) {
+  const stream = `BT /F1 12 Tf 72 720 Td (${words}) Tj ET`;
+  const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  let pdf = '%PDF-1.4\n';
+  const at = parts.map((part, i) => { const start = pdf.length; pdf += `${i + 1} 0 obj${part}endobj\n`; return start; });
+  const table = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`;
+  return Buffer.from(pdf, 'latin1');
+}
+
 function expect(condition, message) { if (!condition) throw new Error(message); }
 async function check(name, run) {
   console.log('');
@@ -36,6 +49,7 @@ async function check(name, run) {
 async function cleanUp() {
   await Event.deleteMany({ loggedBy: TAG });
   await FollowUp.deleteMany({ createdBy: TAG });
+  await StoredFile.deleteMany({ opportunityId: { $in: await Opportunity.find({ company: COMPANY }).distinct('_id') } });
   await Opportunity.deleteMany({ company: COMPANY });
   await Contact.deleteMany({ company: COMPANY });
   await UiFiling.deleteOne({ _id: TEST_WEEK });
@@ -133,6 +147,36 @@ async function cleanUp() {
       const several = await call('get_opportunity', { company: 'zz mcp test' });
       expect(!several.found && several.choices.length === 2, 'It should ask which of the two test jobs is meant');
       expect((await call('get_opportunity', { company: 'zz mcp test', role: 'applied' })).job?.opportunityId === appliedJob, 'It did not find the job by company and role');
+    });
+    await check('an uploaded resume counts as the resume, and Claude can read it', async () => {
+      await Opportunity.updateOne({ _id: appliedJob }, { $unset: { 'resume.url': 1 }, status: 'applied' });
+      const { fileId } = await saveFile({ opportunityId: appliedJob, kind: 'resume', name: 'Zz test.pdf', data: testPdf('Zz test resume') });
+      expect((await saveFile({ opportunityId: appliedJob, kind: 'resume', name: 'Zz test.pdf', data: testPdf('Zz test resume') })).fileId === fileId, 'The same file was saved twice');
+      const file = await call('get_opportunity', { opportunityId: appliedJob });
+      expect(file.job.resume.fileId === fileId && !file.missing.includes('resume'), 'The job does not know about it');
+      expect(/Zz test resume/.test((await call('read_sent_file', { fileId })).text), 'The text is missing');
+      const refused = await saveFile({ opportunityId: appliedJob, kind: 'resume', name: 'x', data: Buffer.from('PK word file') }).then(() => 'it was allowed', (err) => err.message);
+      expect(/Only PDF/.test(refused), refused);
+      await Opportunity.updateOne({ _id: appliedJob }, { status: 'not_selected' });
+    });
+    await check('a shortened LinkedIn name does not become a second person, and two records can be merged', async () => {
+      const at = new Date(Date.now() - 90000).toISOString();
+      const say = (name, sourceId, extra) => call('log_event', { source: 'manual', sourceId: `${TAG}-${sourceId}`, at, kind: 'message', channel: 'linkedin', direction: 'out', contact: { name, company: COMPANY }, summary: sourceId, skill: TAG, ...extra });
+      const short = await say('Zztest Q.', 'n1');
+      expect((await say('Zztest Quill', 'n2', { at: new Date(Date.now() - 30000).toISOString() })).contactId === short.contactId, 'It became a second person');
+      expect((await call('find_contact', { name: 'Zztest Q.' })).contacts[0].name === 'Zztest Quill', 'The full name was not kept');
+      expect((await call('find_contact', { company: 'Zz Mcp' })).contacts.length > 1, 'Part of the company name finds nobody');
+      await Contact.create({ _id: `${TAG}-twin`, name: 'Zztest Quill', company: COMPANY, phone: '404' });
+      await call('log_event', { source: 'linkedin', sourceId: `${TAG}-n3`, at, kind: 'message', channel: 'linkedin', direction: 'out', contactId: `${TAG}-twin`, summary: 'n1 in other words', skill: TAG });
+      for (const contactId of [short.contactId, `${TAG}-twin`]) await call('save_follow_up', { contactId, what: 'MCP test, please ignore', inWorkingDays: 3, skill: TAG });
+      const pair = { keep: short.contactId, remove: `${TAG}-twin` };
+      expect(!(await mergeContacts(pair)).saved && await Contact.exists({ _id: pair.remove }), 'Looking changed something');
+      const done = await mergeContacts({ ...pair, save: true });
+      expect(done.historyRepeated === 1 && done.remindersDropped === 1, `Wrong plan: ${JSON.stringify(done)}`);
+      const kept = await Contact.findById(pair.keep).lean();
+      expect(!await Contact.exists({ _id: pair.remove }) && kept.phone === '404', 'The records were not joined');
+      expect(await Event.countDocuments({ contactId: pair.keep }) === 2 && await FollowUp.countDocuments({ contactId: pair.keep, status: 'open' }) === 1, 'The history or the reminder is wrong');
+      await call('save_follow_up', { contactId: pair.keep, action: 'drop', skill: TAG });
     });
     await check('get_profile brings back the career profile', async () => {
       const { profile } = await call('get_profile');

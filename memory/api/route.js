@@ -6,6 +6,7 @@ const db = require('../db');
 const log = require('../log');
 const realServices = require('../services');
 const { safeMessage } = require('../services/errors');
+const { MAX_BYTES } = require('../services/files');
 const { validate } = require('../mcp/validate');
 const { STATUSES, WORK_MODES } = require('../models/fields');
 const { createSignIn, signOut, requireSignIn } = require('./session');
@@ -69,6 +70,24 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
   api.get('/jobs/:id', answer('job', (req) => services.getOpportunity({ opportunityId: req.params.id })));
   api.post('/jobs', answer('add job', (req) => services.saveOpportunity({ ...validate(NEW_JOB, req.body || {}), loggedBy: BY })));
   api.post('/jobs/:id', answer('change job', (req) => services.saveOpportunity({ ...validate(JOB_CHANGE, req.body || {}), opportunityId: req.params.id, loggedBy: BY })));
+  // The file itself is the body. Everything else about it is in the address.
+  api.post('/jobs/:id/files', express.raw({ type: 'application/pdf', limit: MAX_BYTES }), answer('file', (req) => services.saveFile({
+    opportunityId: req.params.id, kind: String(req.query.kind || ''), name: String(req.query.name || ''), data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+  })));
+  api.get('/files/:id', async (req, res) => {
+    try {
+      await connect();
+      const file = await services.getFile({ fileId: req.params.id, withData: true });
+      res.removeHeader('Content-Security-Policy'); // it stops the browser's own PDF viewer
+      res.type('application/pdf').set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+      res.send(file.data);
+      log.ok('dashboard file opened');
+    } catch (err) {
+      log.fail('dashboard file failed', { reason: err.message });
+      const { message, known } = safeMessage(err);
+      res.status(known ? 404 : 500).json({ error: message });
+    }
+  });
   // The page makes the noteId, so a double click saves one note.
   api.post('/jobs/:id/notes', answer('note', async (req) => {
     const { summary, noteId } = validate(NOTE, req.body || {});
@@ -80,6 +99,10 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
     return { result, calendar, dueAt: followUp?.dueAt };
   }));
   api.get('/unemployment', answer('unemployment week', (req) => services.getUiWeek(typeof req.query.date === 'string' ? { date: req.query.date } : {})));
+  api.use((err, req, res, next) => { // a body that is too large or broken never reaches a route
+    if (res.headersSent) return next(err);
+    return res.status(err.status || 500).json({ error: err.type === 'entity.too.large' ? 'The file is larger than 5 MB.' : 'That could not be read. Try again.' });
+  });
   api.use((req, res) => res.status(404).json({ error: 'There is nothing here.' }));
 
   const router = express.Router();

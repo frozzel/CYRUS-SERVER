@@ -12,7 +12,7 @@ async function withDashboard(services, run) {
   Object.assign(process.env, { JOB_MEMORY_KEY: 'k'.repeat(64), JOB_DASHBOARD_PASSWORD: PASSWORD, MEMORY_LOG: 'off' });
   const app = express().use(express.json()).use('/memory/dashboard', createRouter({ connect: async () => {}, services }));
   const listener = await new Promise((resolve) => { const l = app.listen(0, '127.0.0.1', () => resolve(l)); });
-  const call = (path, { body, headers = {} } = {}) => fetch(`http://127.0.0.1:${listener.address().port}/memory/dashboard${path}`, body
+  const call = (path, { body, raw, headers = {} } = {}) => fetch(`http://127.0.0.1:${listener.address().port}/memory/dashboard${path}`, raw ? { method: 'POST', headers: { 'X-Dashboard': '1', ...headers }, body: raw } : body
     ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1', ...headers }, body: JSON.stringify(body) } : { headers });
   const signIn = async () => (await call('/api/sign-in', { body: { password: PASSWORD } })).headers.get('set-cookie');
   try { await run({ call, signIn }); } finally {
@@ -66,4 +66,23 @@ test('dashboard: changes go to the shared logic, checked and only from the page'
     assert.doesNotMatch(await hidden.text(), /secret-host/);
   });
   assert.deepEqual(seen, [{ status: 'interview', opportunityId: 'toast', loggedBy: 'dashboard' }]);
+});
+
+test('dashboard: a PDF goes in whole and comes back as a PDF, only when signed in', async () => {
+  const pdf = Buffer.from('%PDF-1.4 test \u0000\u0001');
+  const seen = [];
+  await withDashboard({
+    saveFile: async (input) => { seen.push(input); return { saved: true }; },
+    getFile: async () => ({ name: 'My "resume".pdf', data: pdf })
+  }, async ({ call, signIn }) => {
+    assert.equal((await call('/api/files/x')).status, 401);
+    const cookie = (await signIn()).split(';')[0];
+    const send = (data, type = 'application/pdf') => call('/api/jobs/toast/files?kind=resume&name=My%20resume.pdf', { raw: data, headers: { cookie, 'Content-Type': type } });
+    assert.equal((await send(pdf)).status, 200);
+    assert.equal((await send(Buffer.alloc(5 * 1024 * 1024 + 1))).status, 413);
+    const back = await call('/api/files/x', { headers: { cookie } });
+    assert.equal(back.headers.get('content-type'), 'application/pdf');
+    assert.deepEqual(Buffer.from(await back.arrayBuffer()), pdf);
+  });
+  assert.deepEqual(seen, [{ opportunityId: 'toast', kind: 'resume', name: 'My resume.pdf', data: pdf }]);
 });

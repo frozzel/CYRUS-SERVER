@@ -12,7 +12,7 @@ flowchart TB
     SCH["Scheduled tasks"] --> SK["Claude skills<br/>what to do, step by step"]
     SK --> WEB["Live server<br/>POST /memory/mcp"]
     SK --> MAC["Claude desktop app<br/>mcp/stdio.js"]
-    WEB --> T["mcp/tools.js<br/>19 tools, inputs checked"]
+    WEB --> T["mcp/tools.js<br/>20 tools, inputs checked"]
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
@@ -33,7 +33,7 @@ flowchart TB
 | Function | Skill | Started by | Main tools |
 | :-- | :-- | :-- | :-- |
 | Read email and LinkedIn messages, draft replies | `job-inbox` | Schedule or chat | `start_inbox_run`, `find_contact`, `log_event`, `finish_inbox_run` |
-| Track applications, plan the day, prepare for interviews | `job-search` | Chat | `get_briefing`, `get_opportunity`, `save_opportunity` |
+| Track applications, plan the day, prepare for interviews | `job-search` | Chat | `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity` |
 | Tailor resumes and cover letters | `job-documents` | Chat | `get_profile`, `get_opportunity` |
 | Find new openings | `job-scout` | Schedule or chat | `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs` |
 | Suggest people to meet, draft notes | `job-networking` | Schedule or chat | `get_network`, `find_contact`, `save_contact` |
@@ -44,7 +44,7 @@ flowchart TB
 
 The skills are saved in Claude, not in this repository.
 
-## The 19 tools
+## The 20 tools
 
 | Tool | What it does | Changes data |
 | :-- | :-- | :-- |
@@ -57,6 +57,7 @@ The skills are saved in Claude, not in this repository.
 | `update_profile` | Correct a fact in it; the last 20 versions are kept | Yes |
 | `get_briefing` | What is due, waiting, missing or coming up | No |
 | `get_opportunity` | Everything about one job, including what was sent | No |
+| `read_sent_file` | The text of a resume or cover letter uploaded on the dashboard | No |
 | `save_opportunity` | Add a job, record an application or change its status | Yes |
 | `scan_job_boards` | New openings at the target companies | No |
 | `read_posting` | The full text of one opening | No |
@@ -81,6 +82,7 @@ No tool can delete a record, send a message or submit an application.
 | `follow_ups` | Something to chase | `contacts`, `opportunities` |
 | `postings` | A job that was judged, so it never comes back | `opportunities` |
 | `documents` | The career profile and base resumes | |
+| `files` | The exact PDF that was sent with an application | `opportunities` |
 | `inbox_runs` | One inbox check and where it stopped | |
 | `ui_filings` | One submitted weekly report | `opportunities` |
 
@@ -105,6 +107,7 @@ flowchart LR
 ## Rules worth knowing
 
 - **Same message, one record.** Repeating a run adds nothing twice.
+- **A shortened name is not a new person.** LinkedIn shows "Jane D." until she accepts, so names are matched with the employer or the profile link.
 - **One open follow-up per person and job.** A real reply closes it. After two tries with no answer, the job is marked stalled.
 - **The database holds the follow-up and the calendar only shows it.** Reminders land at 10 AM Eastern on a working day.
 - **Every application keeps what was sent.** Anything missing is listed until it is filled in, and never guessed.
@@ -114,12 +117,12 @@ flowchart LR
 
 ## Stages
 
-| Stage | Status on December 24, 2026 |
+| Stage | Status on December 26, 2026 |
 | :-- | :-- |
 | 1. Email and messages | Live |
 | 2. Application tracker | Live. The spreadsheet stays the main record until it has been compared with the database |
 | 3. Career profile and documents | Live |
 | 4. Job search | Live, with its scheduled runs being tested |
 | 5. Networking and profiles | Live |
-| 6. Dashboard and add-job form | Built, being tested |
-| Later: file uploads, search across old notes | Planned |
+| 6. Dashboard, add-job form and PDF uploads | Live |
+| Later: search across old notes | Planned |

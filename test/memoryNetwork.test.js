@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildNetwork, addNote } = require('../memory/services/network');
 const { saveContact } = require('../memory/services');
+const { samePerson, linkedinName } = require('../memory/services/names');
+const { isRepeat } = require('../memory/services/mergeContacts');
 
 test('network: everyone lands in the right group', () => {
   const now = new Date('2026-12-28T17:00:00Z');
@@ -39,4 +41,14 @@ test('network: new notes keep the old ones until there is no room', async () => 
   const full = addNote(`a${'x'.repeat(1500)}\nb${'y'.repeat(450)}`, 'z'.repeat(300), '2026-12-28');
   assert.ok(full.length <= 2000 && full.startsWith('b') && full.endsWith('z'));
   await assert.rejects(saveContact({ company: 'X' }), /Give a contactId/);
+});
+
+test('network: a name that LinkedIn shortens is still the same person', () => {
+  assert.ok(samePerson('Michael Z.', 'Michael Zone') && samePerson('michael zone', 'Michael Z') && samePerson('Kun Zhu, Ph.D.', 'Kun Zhu'));
+  assert.ok(!samePerson('Michael Zone', 'Michael Zhang') && !samePerson('Michael Z.', 'Michael Stone') && !samePerson('Mary Z.', 'Michael Zone') && !samePerson('Michael', 'Michael Zone') && !samePerson('', ''));
+  assert.equal(linkedinName('https://www.linkedin.com/in/Michael-Zone/?x=1'), 'michael-zone');
+  const at = new Date('2026-12-24T22:54:00Z');
+  const sent = { kind: 'message', direction: 'out', at, summary: 'a' };
+  assert.ok(isRepeat(sent, { ...sent, summary: 'other words' }));
+  assert.ok(!isRepeat(sent, { ...sent, direction: 'in' }) && !isRepeat(sent, { ...sent, at: new Date(+at + 3600e3), summary: 'b' }));
 });

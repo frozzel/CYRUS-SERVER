@@ -21,7 +21,7 @@ const TOOLS = [
   {
     name: 'find_contact',
     title: 'Find a contact',
-    description: 'Look up a person by email, name or company. Returns their opportunities, last events and open follow-ups, plus target company notes with older outreach. Use it before log_event to get the ids.',
+    description: 'Look up a person by email, name or company; part of a company name works, and so does a name that LinkedIn shortened. Returns their opportunities, last events and open follow-ups, plus target company notes with older outreach. Use it before log_event to get the ids.',
     readOnly: true,
     inputSchema: object({ email: text('Email address (the surest match)'), name: text('Full name'), company: text('Company or agency') }),
     run: (services, input) => services.findContact(input)
@@ -131,10 +131,18 @@ const TOOLS = [
   {
     name: 'get_opportunity',
     title: 'Get everything about a job',
-    description: 'Everything saved about one job: the exact resume and cover letter that were sent, the job description, the people, the history, open follow-ups, other jobs there and notes about the company with older outreach. Use it before interview prep, a call or a reply. Look it up by id, or by part of the company or role. If several jobs match, it lists them instead. People with onThisJob false only work at the same company. Prepare from the resume that was actually sent; open its link and read it.',
+    description: 'Everything saved about one job: the exact resume and cover letter that were sent, the job description, the people, the history, open follow-ups, other jobs there and notes about the company with older outreach. Use it before interview prep, a call or a reply. Look it up by id, or by part of the company or role. If several jobs match, it lists them instead. People with onThisJob false only work at the same company. Prepare from the resume that was actually sent; open its link and read it, or use read_sent_file when it has a fileId, which counts over a link.',
     readOnly: true,
     inputSchema: object({ opportunityId: text('Opportunity id, if known'), company: text('Part of the company or agency name, e.g. "Toast"'), role: text('Part of the job title') }),
     run: (services, input) => services.getOpportunity(input)
+  },
+  {
+    name: 'read_sent_file',
+    title: 'Read a file that was sent',
+    description: 'The text of a resume or cover letter that Dennis uploaded on the dashboard. get_opportunity gives the id: job.resume.fileId or job.coverLetterFileId. It is exactly what the employer received, so read it before interview prep.',
+    readOnly: true,
+    inputSchema: object({ fileId: text('The fileId from get_opportunity') }, ['fileId']),
+    run: (services, input) => services.readSentFile(input)
   },
   {
     name: 'save_opportunity',

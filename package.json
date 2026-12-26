@@ -17,6 +17,7 @@
     "memory:check:data": "node memory/scripts/check-data.js",
     "memory:boards": "node memory/scripts/find-boards.js",
     "memory:profile": "node memory/scripts/profile.js",
+    "memory:merge": "node memory/scripts/merge-contacts.js",
     "memory:check:mcp": "node memory/scripts/check-mcp.js",
     "memory:connect": "node memory/scripts/connect-desktop.js",
     "memory:ui-week": "node memory/scripts/ui-week.js",
@@ -47,6 +48,7 @@
     "node-cron": "^4.2.1",
     "nodemailer": "^7.0.12",
     "nodemon": "^3.1.11",
-    "openai": "^4.104.0"
+    "openai": "^4.104.0",
+    "unpdf": "^3.1.0"
   }
 }

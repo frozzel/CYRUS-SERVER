@@ -2,7 +2,7 @@
 //   npm run memory:export                      into memory/private/exports (never committed)
 //   npm run memory:export -- ~/Documents/jobs  into another folder
 // Each copy gets its own folder: job-memory.json has everything, and there is one
-// CSV per collection to open in Excel, Numbers or Google Sheets.
+// CSV per collection to open in Excel, Numbers or Google Sheets. Uploaded PDFs are in "files".
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
@@ -30,7 +30,7 @@ async function main() {
   if (inside(REPO, base) && !inside(PRIVATE, base)) throw new Error('Pick a folder outside the project, so personal data is never committed.');
   await connect();
   const copy = {};
-  for (const model of Object.values(models)) copy[model.collection.name] = JSON.parse(JSON.stringify(await model.find().sort({ _id: 1 }).lean()));
+  for (const model of Object.values(models)) copy[model.collection.name] = JSON.parse(JSON.stringify(await model.find().select(model === models.StoredFile ? '-data' : '').sort({ _id: 1 }).lean()));
 
   const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'America/New_York' }).replace(' ', '_').replace(/:/g, '');
   const folder = path.join(base, `job-memory-${stamp}`);
@@ -38,6 +38,13 @@ async function main() {
   const write = (name, text) => fs.writeFileSync(path.join(folder, name), text, { mode: 0o600 });
   write('job-memory.json', JSON.stringify({ exportedAt: new Date(), collections: copy }, null, 2));
   for (const [name, records] of Object.entries(copy)) if (records.length) write(`${name}.csv`, toCsv(records));
+
+  for (const { _id, bytes } of copy.files) {
+    fs.mkdirSync(path.join(folder, 'files'), { recursive: true, mode: 0o700 });
+    const { data } = await models.StoredFile.findById(_id).select('data');
+    if (data.length !== bytes) throw new Error(`${_id} is not complete in the database.`);
+    fs.writeFileSync(path.join(folder, 'files', `${_id}.pdf`), data, { mode: 0o600 });
+  }
 
   // Read it back: a copy that can't be read is no copy.
   const saved = JSON.parse(fs.readFileSync(path.join(folder, 'job-memory.json'), 'utf8')).collections;

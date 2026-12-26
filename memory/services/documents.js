@@ -10,7 +10,7 @@ const CLOSED = ['not_selected', 'declined', 'flagged'];
 function missingFrom(opportunity) {
   const sent = opportunity.appliedAt || opportunity.resume?.version || ['resume_sent', 'applied'].includes(opportunity.status);
   if (!sent || CLOSED.includes(opportunity.status)) return [];
-  const missing = [!opportunity.resume?.url && 'resume', !opportunity.jobDescription && 'job description'];
+  const missing = [!(opportunity.resume?.url || opportunity.resume?.fileId) && 'resume', !opportunity.jobDescription && 'job description'];
   const toReport = opportunity.appliedAt && opportunity.ui?.countsAsContact !== false && !opportunity.ui?.loggedInMyUI;
   if (toReport) {
     const { street, zip } = address(opportunity);

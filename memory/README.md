@@ -22,7 +22,7 @@ How the parts fit together: [SYSTEM_MAP.md](SYSTEM_MAP.md).
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Dashboard
 
@@ -31,7 +31,7 @@ Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_
 - Set `JOB_DASHBOARD_PASSWORD` (at least 14 characters). Without it, the page doesn't exist. `JOB_MEMORY_KEY` has to be set too.
 - On this computer: `npm run dev`, then open `http://localhost:8080/memory/dashboard`. It shows the real database, so changes are real.
 - Signing in lasts 30 days on that device. Changing the password signs every device out. After 8 wrong passwords, sign-in pauses for 15 minutes.
-- Resume files are added as Google Drive links, not uploaded here.
+- The resume and cover letter that were sent can be uploaded as PDFs, up to 5 MB each. They are kept in the database, a new one never replaces an older one, and `read_sent_file` gives an assistant the text. A Google Drive link works too.
 
 ## Claude desktop app
 
@@ -74,9 +74,13 @@ Every application needs the exact resume that was sent and the job description (
 
 `npm run memory:import` shows what would be imported and changes nothing. Add `-- --notes` to read every note, `-- --notes toast` for one company, or `-- --save` to save it. `npm run memory:check:data` compares every field in the database with the file. The data is in `memory/private/tracker.json`, which git ignores. Running it again adds nothing twice, and once the inbox check is live it leaves existing records alone.
 
+## The same person twice
+
+`npm run memory:merge -- keep-this-id remove-this-id` shows what joining two contacts would do. Add `--save` to do it: history, jobs and reminders move to the one that is kept, repeats are dropped, and the other is removed.
+
 ## Your own copy
 
-`npm run memory:export` saves everything in the database into a new folder in `memory/private/exports`: one JSON file with all of it, and a CSV per collection for a spreadsheet. For another place: `npm run memory:export -- ~/Documents/jobs`. The files are plain text, so keep them private.
+`npm run memory:export` saves everything in the database into a new folder in `memory/private/exports`: one JSON file with all of it, a CSV per collection for a spreadsheet, and the uploaded PDFs. For another place: `npm run memory:export -- ~/Documents/jobs`. The files are plain text, so keep them private.
 
 ## Logs
 

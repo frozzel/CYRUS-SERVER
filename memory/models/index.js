@@ -40,8 +40,9 @@ const opportunitySchema = new Schema({
   postingUrl: safeText(500),
   foundVia: safeText(60), // how Dennis found the job, e.g. LinkedIn
   contactIds: [slugRef],
-  resume: { version: safeText(120), url: safeText(500) },
+  resume: { version: safeText(120), url: safeText(500), fileId: slugRef }, // a Drive link, or a file in "files"
   coverLetterUrl: safeText(500),
+  coverLetterFileId: slugRef,
   jobDescription: safeText(20000),
   firstContactAt: Date,
   appliedAt: Date,
@@ -185,6 +186,19 @@ const documentSchema = new Schema({
   history: { type: [new Schema({ text: String, savedAt: Date }, { _id: false })], default: undefined }
 }, schemaOptions);
 
+// The exact PDF that was sent for a job. Never replaced: a new version is a new record.
+const fileSchema = new Schema({
+  _id: slugId,
+  opportunityId: { ...slugRef, required: true },
+  kind: { type: String, enum: ['resume', 'cover_letter'], required: true },
+  name: safeText(150, { required: true }),
+  bytes: { type: Number, required: true },
+  pages: Number,
+  text: safeText(60000), // so it can be read and searched
+  data: { type: Buffer, required: true }
+}, schemaOptions);
+fileSchema.index({ opportunityId: 1 });
+
 const models = {
   Contact: connection.model('Contact', contactSchema, 'contacts'),
   Opportunity: connection.model('Opportunity', opportunitySchema, 'opportunities'),
@@ -194,7 +208,8 @@ const models = {
   UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings'),
   Company: connection.model('Company', companySchema, 'companies'),
   Posting: connection.model('Posting', postingSchema, 'postings'),
-  Document: connection.model('Document', documentSchema, 'documents')
+  Document: connection.model('Document', documentSchema, 'documents'),
+  StoredFile: connection.model('StoredFile', fileSchema, 'files')
 };
 
 async function ensureIndexes() {

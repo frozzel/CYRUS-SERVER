@@ -60,9 +60,9 @@ function rightPlace({ location = '', remote, country }) {
 
 // ---- Companies without a feed ----
 // Whose careers page to look at in this run: the ones waiting longest, new ones first.
-// It always comes from the list, so an added company joins by itself.
+// It always comes from the list, staffing agencies included, so an added company joins by itself.
 function pagesDue(companies, now = new Date()) {
-  const byHand = companies.filter((c) => !c.board?.token && c.checkPages !== false && !/^3\b/.test(c.tier || '')); // tier 3 is recruiters
+  const byHand = companies.filter((c) => !c.board?.token && c.checkPages !== false);
   const today = easternDay(now);
   const size = Math.ceil(byHand.length / RUNS_A_WEEK);
   return {

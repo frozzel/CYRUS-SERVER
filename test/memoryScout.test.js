@@ -75,13 +75,13 @@ test('scout: a company\'s feed is found by link or by name', async () => {
 test('scout: every company without a feed gets a turn each week, and a new one goes first', () => {
   const day = (d) => new Date(`2026-12-${d}T13:00:00Z`);
   const list = [...'abcdefg'].map((name) => ({ name, tier: '1 - Remote' }));
-  list.push({ name: 'feed', board: { type: 'lever', token: 'x' } }, { name: 'recruiter', tier: '3 - Recruiters' }, { name: 'contact', checkPages: false });
+  list.push({ name: 'feed', board: { type: 'lever', token: 'x' } }, { name: 'agency', tier: '3 - Recruiters' }, { name: 'contact', checkPages: false });
   const run = (now) => { const { due } = pagesDue(list, now); for (const { company } of due) list.find((c) => c.name === company).pagesCheckedAt = now; return due.map((c) => c.company); };
-  assert.equal(pagesDue(list, day('28')).total, 7);
-  assert.deepEqual([...run(day('07')), ...run(day('09')), ...run(day('11'))].slice(0, 7).join(''), 'abcdefg');
+  assert.equal(pagesDue(list, day('28')).total, 8, 'agencies count too, a company set to checkPages false does not');
+  assert.deepEqual([...run(day('07')), ...run(day('09')), ...run(day('11'))].slice(0, 8).join(' '), 'a b c d e f g agency');
   list.push({ name: 'new', tier: '2 - Remote' });
   assert.equal(run(day('14'))[0], 'new');
   assert.ok(!run(day('14')).includes('new'), 'not twice on one day');
   const week = new Set([...run(day('21')), ...run(day('23')), ...run(day('25'))]);
-  assert.equal(week.size, 8);
+  assert.equal(week.size, 9);
 });

@@ -9,7 +9,7 @@ const { easternDay } = require('./dates');
 const { MemoryError, isDuplicate } = require('./errors');
 
 const MAX_SHOWN = 5; // per run, so the list stays worth reading
-const RUNS_A_WEEK = 3; // companies without a feed are spread over these, so each is looked at every week
+const RUNS_A_WEEK = 5; // companies without a feed are spread over these, so each is looked at every week
 
 // ---- Is it the same job? ----
 const companyKey = (name) => slugify(String(name || '').replace(/\([^)]*\)/g, ' ').split(/\s[-–—|]\s/)[0]).replace(/(-(inc|llc|corp|corporation|company|co|ltd))+$/, '');

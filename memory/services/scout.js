@@ -5,9 +5,11 @@ const log = require('../log');
 const { slugify } = require('./ids');
 const { readBoard, readText, findFeed } = require('./jobBoards');
 const { saveOpportunity } = require('./opportunities');
+const { easternDay } = require('./dates');
 const { MemoryError, isDuplicate } = require('./errors');
 
 const MAX_SHOWN = 5; // per run, so the list stays worth reading
+const RUNS_A_WEEK = 3; // companies without a feed are spread over these, so each is looked at every week
 
 // ---- Is it the same job? ----
 const companyKey = (name) => slugify(String(name || '').replace(/\([^)]*\)/g, ' ').split(/\s[-–—|]\s/)[0]).replace(/(-(inc|llc|corp|corporation|company|co|ltd))+$/, '');
@@ -56,11 +58,42 @@ function rightPlace({ location = '', remote, country }) {
   return fromAnywhere || !location;
 }
 
+// ---- Companies without a feed ----
+// Whose careers page to look at in this run: the ones waiting longest, new ones first.
+// It always comes from the list, so an added company joins by itself.
+function pagesDue(companies, now = new Date()) {
+  const byHand = companies.filter((c) => !c.board?.token && c.checkPages !== false && !/^3\b/.test(c.tier || '')); // tier 3 is recruiters
+  const today = easternDay(now);
+  const size = Math.ceil(byHand.length / RUNS_A_WEEK);
+  return {
+    total: byHand.length,
+    due: byHand.filter((c) => !c.pagesCheckedAt || easternDay(c.pagesCheckedAt) !== today)
+      .sort((a, b) => (+a.pagesCheckedAt || 0) - (+b.pagesCheckedAt || 0) || String(a.tier || '9').localeCompare(String(b.tier || '9')) || a.name.localeCompare(b.name))
+      .slice(0, size)
+      .map((c) => ({ company: c.name, tier: c.tier, whereToLook: c.whereToLook, targetRoles: c.targetRoles, lastChecked: c.pagesCheckedAt ? easternDay(c.pagesCheckedAt) : 'never' }))
+  };
+}
+
+async function markPagesChecked(names) {
+  const companies = await Company.find().select('name').lean();
+  const unknown = [];
+  let checked = 0;
+  for (const name of [...new Set(names)]) {
+    const key = companyKey(name);
+    const match = companies.find((c) => companyKey(c.name) === key) || (key && companies.filter((c) => sameCompany(companyKey(c.name), key)).length === 1 && companies.find((c) => sameCompany(companyKey(c.name), key)));
+    if (!match) { unknown.push(name); continue; }
+    await Company.updateOne({ _id: match._id }, { $set: { pagesCheckedAt: new Date() } });
+    checked += 1;
+  }
+  log.ok('careers pages marked as checked', { companies: checked, unknown: unknown.length });
+  return { companiesChecked: checked, ...(unknown.length && { notOnTheList: unknown }) };
+}
+
 // ---- What Claude calls ----
 const boardsOf = () => Company.find({ 'board.token': { $exists: true } }).select('name tier board').sort({ name: 1 }).lean();
 
 async function scanJobBoards({ http = fetch } = {}) {
-  const [companies, index] = await Promise.all([boardsOf(), loadIndex()]);
+  const [companies, index, all] = await Promise.all([boardsOf(), loadIndex(), Company.find().select('name tier board whereToLook targetRoles checkPages pagesCheckedAt').lean()]);
   if (!companies.length) throw new MemoryError('No company has a job feed yet. Run: npm run memory:boards');
   const results = await Promise.all(companies.map(async (company) => {
     try { return { company, ...await readBoard(company.board, http) }; } catch (err) { return { company, problem: err.message }; }
@@ -81,8 +114,9 @@ async function scanJobBoards({ http = fetch } = {}) {
     }
   }
   jobs.sort((a, b) => String(b.posted).localeCompare(String(a.posted)));
-  log.ok('job feeds scanned', { companies: companies.length - notReached.filter((n) => !/more openings/.test(n.problem)).length, notReached: notReached.length, new: jobs.length, ...left });
-  return { companiesRead: results.filter((r) => !r.problem).map((r) => r.company.name), notReached, leftOut: left, jobs };
+  const pages = pagesDue(all);
+  log.ok('job feeds scanned', { pagesDue: pages.due.length, companies: companies.length - notReached.filter((n) => !/more openings/.test(n.problem)).length, notReached: notReached.length, new: jobs.length, ...left });
+  return { companiesRead: results.filter((r) => !r.problem).map((r) => r.company.name), notReached, leftOut: left, jobs, checkByHand: pages.due, companiesWithoutFeed: pages.total };
 }
 
 // Only postings on a known feed can be read, so this can't be sent to other addresses.
@@ -131,7 +165,7 @@ async function saveCompany({ name, feed, http = fetch, ...details }) {
   return {
     saved: true, added: !existing, company: existing?.name || name, scanned: Boolean(board?.token), feed: board?.token && `${board.type}:${board.token}`,
     ...(match && { openings: match.jobs.length, examples: match.jobs.slice(0, 5).map((j) => `${j.role} | ${j.location || 'no location'}`) }),
-    nextStep: !board?.token ? 'No job feed was found, so scan_job_boards can\'t read it. Search the web for its openings instead, or give its careers page link as feed.'
+    nextStep: !board?.token ? 'No job feed was found, so scan_job_boards can\'t read it. Its careers page is checked by hand once a week instead. If it has a feed, give the link.'
       : match?.guessed ? 'The feed was found by name. Make sure that the examples belong to this company; if not, save it again with feed "none".' : undefined
   };
 }
@@ -141,8 +175,8 @@ async function remember({ company, role, url, result, reason, opportunityId }, l
 }
 
 // "shown" jobs become opportunities with the status "found". "passed" ones are only remembered.
-async function saveFoundJobs({ jobs, loggedBy }) {
-  if (!jobs?.length) throw new MemoryError('Give at least one job.');
+async function saveFoundJobs({ jobs = [], companiesChecked = [], loggedBy }) {
+  if (!jobs.length && !companiesChecked.length) throw new MemoryError('Give at least one job, or a company whose page was checked.');
   if (jobs.filter((j) => j.result === 'shown').length > MAX_SHOWN) throw new MemoryError(`Show at most ${MAX_SHOWN} jobs in a run. Pick the best ones.`);
   const index = await loadIndex();
   const saved = [];
@@ -164,7 +198,7 @@ async function saveFoundJobs({ jobs, loggedBy }) {
     }
   }
   log.ok('found jobs saved', { shown: saved.filter((s) => s.saved && s.result === 'shown').length, passed: saved.filter((s) => s.saved && s.result === 'passed').length, skipped: saved.filter((s) => !s.saved).length });
-  return { jobs: saved };
+  return { jobs: saved, ...(companiesChecked.length && await markPagesChecked(companiesChecked)) };
 }
 
-module.exports = { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, buildIndex, rightTitle, rightPlace, companyKey, roleKey };
+module.exports = { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, buildIndex, pagesDue, rightTitle, rightPlace, companyKey, roleKey };

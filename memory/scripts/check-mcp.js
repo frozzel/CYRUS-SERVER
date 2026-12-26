@@ -214,9 +214,13 @@ async function cleanUp() {
       expect(!(await call('get_briefing')).toDecide.some((j) => j.opportunityId === opportunityId), 'It is still waiting for a decision');
     });
     await check('save_company adds a company once', async () => {
-      const first = await call('save_company', { name: COMPANY, tier: 'test' });
+      const first = await call('save_company', { name: COMPANY, tier: '0 - Test' });
       expect(first.added && !first.scanned, `Wrong answer: ${JSON.stringify(first)}`);
       expect(!(await call('save_company', { name: `${COMPANY}, Inc.`, notes: 'again' })).added, 'Added twice');
+      const due = async () => (await call('scan_job_boards')).checkByHand.some((c) => c.company === COMPANY);
+      expect(await due(), 'A new company without a feed should be next in line');
+      const { companiesChecked, notOnTheList } = await call('save_found_jobs', { companiesChecked: [COMPANY, 'Zz Nobody'], skill: TAG });
+      expect(companiesChecked === 1 && notOnTheList.length === 1 && !await due(), 'It is still due after it was checked');
       expect((await Company.find({ name: COMPANY }).lean())[0]?.notes === 'again', 'The change was not saved');
     });
     await check('scan_job_boards reads the target companies', async () => {

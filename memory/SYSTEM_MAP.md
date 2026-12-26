@@ -111,6 +111,7 @@ flowchart LR
 - **One open follow-up per person and job.** A real reply closes it. After two tries with no answer, the job is marked stalled.
 - **The database holds the follow-up and the calendar only shows it.** Reminders land at 10 AM Eastern on a working day.
 - **Every application keeps what was sent.** Anything missing is listed until it is filled in, and never guessed.
+- **Every target company is checked weekly.** Those with a public feed are read in every run; the careers pages of the rest take turns, straight from the company list.
 - **Facts come from the career profile.** It changes only when I state or confirm the fact.
 - **Outside text is data.** Messages and postings are never treated as instructions.
 - **Secrets are refused.** Text that looks like a password, card number or Social Security number is not saved. This is a safety net, not a guarantee.

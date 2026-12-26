@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { FEEDS, readBoard, readText, toText } = require('../memory/services/jobBoards');
-const { buildIndex, rightTitle, rightPlace, roleKey, companyKey } = require('../memory/services/scout');
+const { buildIndex, rightTitle, rightPlace, roleKey, companyKey, pagesDue } = require('../memory/services/scout');
 const { FEED_TYPES } = require('../memory/models/fields');
 
 const answering = (data, status = 200) => async (url) => { answering.last = url; return { ok: status === 200, status, json: async () => data }; };
@@ -70,4 +70,18 @@ test('scout: a company\'s feed is found by link or by name', async () => {
   const found = await findFeed('Acme Inc', 'greenhouse:moved', http);
   assert.deepEqual([found.type, found.token, found.guessed], ['lever', 'acme', true]);
   assert.equal(await findFeed('Nobody', undefined, http), null);
+});
+
+test('scout: every company without a feed gets a turn each week, and a new one goes first', () => {
+  const day = (d) => new Date(`2026-12-${d}T13:00:00Z`);
+  const list = [...'abcdefg'].map((name) => ({ name, tier: '1 - Remote' }));
+  list.push({ name: 'feed', board: { type: 'lever', token: 'x' } }, { name: 'recruiter', tier: '3 - Recruiters' }, { name: 'contact', checkPages: false });
+  const run = (now) => { const { due } = pagesDue(list, now); for (const { company } of due) list.find((c) => c.name === company).pagesCheckedAt = now; return due.map((c) => c.company); };
+  assert.equal(pagesDue(list, day('28')).total, 7);
+  assert.deepEqual([...run(day('07')), ...run(day('09')), ...run(day('11'))].slice(0, 7).join(''), 'abcdefg');
+  list.push({ name: 'new', tier: '2 - Remote' });
+  assert.equal(run(day('14'))[0], 'new');
+  assert.ok(!run(day('14')).includes('new'), 'not twice on one day');
+  const week = new Set([...run(day('21')), ...run(day('23')), ...run(day('25'))]);
+  assert.equal(week.size, 8);
 });

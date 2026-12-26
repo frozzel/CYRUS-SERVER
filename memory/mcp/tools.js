@@ -170,7 +170,7 @@ const TOOLS = [
   {
     name: 'scan_job_boards',
     title: 'Scan target companies for new jobs',
-    description: 'Reads the public job feeds of Dennis\'s target companies and returns the openings he hasn\'t seen, newest first. Clearly wrong titles and places are already left out (leftOut has the counts), and alreadyThere shows his other jobs at that company. Judge each one against get_profile, then read the promising ones with read_posting. Tell him about anything in notReached.',
+    description: 'Reads the public job feeds of Dennis\'s target companies and returns the openings he hasn\'t seen, newest first. Clearly wrong titles and places are already left out (leftOut has the counts), and alreadyThere shows his other jobs at that company. Judge each one against get_profile, then read the promising ones with read_posting. Tell him about anything in notReached. checkByHand lists the companies without a feed whose careers pages are due in this run: look at all of them, then name them in save_found_jobs under companiesChecked. The list comes from his target companies, so each one gets a turn every week.',
     readOnly: true,
     inputSchema: object({}),
     run: (services) => services.scanJobBoards()
@@ -207,19 +207,21 @@ const TOOLS = [
           foundVia: text('Where it was found, e.g. "Olo careers page" or "Indeed"'), reqId: text('Job or requisition number')
         }, ['company', 'role', 'result', 'reason'])
       },
+      companiesChecked: { type: 'array', items: text('Company name as in checkByHand'), description: 'The companies from checkByHand whose careers page you really looked at. Leave out any that could not be opened, so they come up again next time' },
       skill
-    }, ['jobs']),
-    run: (services, { skill: loggedBy = 'chat', jobs }) => services.saveFoundJobs({ jobs, loggedBy })
+    }),
+    run: (services, { skill: loggedBy = 'chat', jobs, companiesChecked }) => services.saveFoundJobs({ jobs, companiesChecked, loggedBy })
   },
   {
     name: 'save_company',
     title: 'Add a target company',
-    description: 'Add a company to the target list, or change one. Only when Dennis asks for it or agrees to it. Its public job feed is looked for automatically, and from then on scan_job_boards reads it. Show him the examples if the feed was found by name.',
+    description: 'Add a company to the target list, or change one. Only when Dennis asks for it or agrees to it. Its public job feed is looked for automatically, and from then on scan_job_boards reads it. Without a feed, its careers page joins the weekly checks by itself. Show him the examples if the feed was found by name.',
     inputSchema: object({
       name: text('Company name'),
       feed: text('Only if known: a link to its careers page on Greenhouse, Lever, Ashby, Workable or SmartRecruiters. "none" stops scanning it'),
       tier: text('Such as "1 - Remote", "1 - Atlanta", "1 - Voice AI" or "2 - Remote"'), whatTheyDo: text('One sentence'), whyFit: text('Why it suits him'),
-      location: text('Where it is'), targetRoles: text('Job titles to look for there'), whereToLook: text('Careers page or other place to look'), notes: text('Anything else')
+      location: text('Where it is'), targetRoles: text('Job titles to look for there'), whereToLook: text('Link to its careers page'), notes: text('Anything else'),
+      checkPages: { type: 'boolean', description: 'False for a company that is only a contact, so its careers page is never checked' }
     }, ['name']),
     run: (services, input) => services.saveCompany(input)
   },

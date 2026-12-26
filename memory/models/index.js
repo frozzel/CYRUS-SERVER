@@ -156,7 +156,9 @@ const companySchema = new Schema({
   board: { // its public job feed, see services/jobBoards.js
     type: { type: String, enum: FEED_TYPES },
     token: { type: String, match: [/^\w[\w. -]{0,79}$/, 'Not a valid feed name'] }
-  }
+  },
+  checkPages: Boolean, // false: only a contact, so there is no careers page to look at
+  pagesCheckedAt: Date // when its careers page was last looked at, if it has no feed
 }, schemaOptions);
 companySchema.index({ name: 1 });
 

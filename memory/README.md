@@ -60,7 +60,7 @@ The facts every resume, letter and answer must agree with. The database holds th
 
 `scan_job_boards` reads the public job feeds of target companies (Greenhouse, Lever, Ashby, Workable and SmartRecruiters) and returns openings that haven't been seen. `check_jobs` does the same check for jobs found elsewhere. `save_found_jobs` remembers every job that was judged, so none comes back. `save_company` adds a company and looks for its feed. The title and place rules are in `services/scout.js`.
 
-`npm run memory:boards` looks for each company's feed, and `-- --save` saves them. Companies that hire through another system, such as Workday, have no feed here. Known feeds can go in `memory/private/boards.json`.
+`npm run memory:boards` looks for each company's feed, and `-- --save` saves them. Companies that hire through another system, such as Workday, have no feed here. `scan_job_boards` lists a third of them under `checkByHand` each time, the ones waiting longest first, so three runs a week cover every careers page. The list is read from the database, so an added company joins by itself. `save_found_jobs` marks them as checked. Known feeds can go in `memory/private/boards.json`.
 
 ## Documents
 

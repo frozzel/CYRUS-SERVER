@@ -13,6 +13,7 @@ const NOON = new Date('2027-01-05T17:00:00Z'); // a Tuesday, 12:00 PM in Atlanta
 const EIGHT_AM = new Date('2027-01-05T13:00:00Z');
 const ID = '4045550123';
 const SLOW_MS = 3000;
+const AT_ONCE = 5;
 
 // order: exact cart expected. says / never: checked against everything Arwin said.
 const CASES = [
@@ -121,16 +122,26 @@ async function main() {
   const web = args.includes('web');
   const only = Number(args.find(a => /^\d+$/.test(a)));
   const repeat = Number(args.find(a => /^x\d+$/.test(a))?.slice(1)) || 1;
-  const cases = CASES.map((c, i) => ({ c, n: i + 1 })).filter(({ n }) => (only ? n === only : !web || n <= 12 || c.web));
+  const cases = CASES.map((c, i) => ({ c, n: i + 1 })).filter(({ c, n }) => (only ? n === only : !web || n <= 12 || c.web));
   const times = [], slow = [];
   let passed = 0, ran = 0;
   console.log(`${web ? 'WEB DEMO' : 'PHONE HOST'}, ${cases.length} calls${repeat > 1 ? `, ${repeat} times each` : ''}`);
+  // Several calls at once, or it takes forever. Results still print in order.
+  const jobs = cases.flatMap(({ c, n }) => Array.from({ length: repeat }, () => ({ c, n })));
+  const waiting = [...jobs];
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let job; (job = waiting.shift());) {
+      job.out = await run(job.c, web).catch(err => err);
+      if (process.stdout.isTTY) process.stdout.write(`\r${jobs.filter(j => j.out).length} of ${jobs.length} calls done `);
+    }
+  }));
+  if (process.stdout.isTTY) process.stdout.write('\r\x1b[K');
   for (const { c, n } of cases) {
     const bad = [];
-    for (let r = 0; r < repeat; r++) {
+    for (const { out } of jobs.filter(j => j.n === n)) {
       ran++;
       try {
-        const out = await run(c, web);
+        if (out instanceof Error) throw out;
         times.push(...out.call.turns.map(t => t.ms));
         const lines = out.call.said.filter(m => m.role === 'user').map(m => m.content);
         out.call.turns.forEach((t, i) => { if (t.ms > SLOW_MS) slow.push({ n, line: lines[i], ...t }); });

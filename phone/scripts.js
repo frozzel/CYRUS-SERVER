@@ -1,13 +1,18 @@
-// Runs 20 scripted calls against the real model and checks the results: node phone/scripts.js
-// One call only:  node phone/scripts.js 7     Uses your OPENAI_API_KEY. Saves nothing.
+// Scripted calls against the real model. Uses your OPENAI_API_KEY and saves nothing.
+//   node phone/scripts.js          all 20 calls to the phone host
+//   node phone/scripts.js x3       all 20, three times each
+//   node phone/scripts.js 7        only call 7, with the conversation
+//   node phone/scripts.js web      the ordering and allergy calls, against the web demo's
+//                                  own unchanged code (add x3 to repeat)
 require('dotenv').config({ quiet: true });
 const menu = require('../data/harbor-menu.json');
 const { memoryStore } = require('./store');
-const { takeTurn } = require('./call');
+const { takeTurn, transcript } = require('./call');
 
 const NOON = new Date('2027-01-05T17:00:00Z'); // a Tuesday, 12:00 PM in Atlanta
 const EIGHT_AM = new Date('2027-01-05T13:00:00Z');
 const ID = '4045550123';
+const SLOW_MS = 3000;
 
 // order: exact cart expected. says / never: checked against everything Arwin said.
 const CASES = [
@@ -17,8 +22,8 @@ const CASES = [
   { name: 'Item removed', lines: ['A key lime pie and an order of fries', 'Take the fries off please'], order: ['1 key-lime-pie'] },
   { name: 'Burger with paid extras', lines: ['A burger medium with bacon and onion rings'], order: ['1 harbor-burger add-bacon medium onion-rings'] },
   { name: 'Coke means cola', lines: ['Just a coke'], order: ['1 soda cola'] },
-  { name: 'Tacos without onion', lines: ['Fish tacos with fries and no onion', 'Yes, no pico is fine'], order: ['1 fish-tacos fries no-pico'] },
-  { name: 'Missing side is asked for', lines: ['A chicken sandwich', 'Onion rings'], order: ['1 chicken-sandwich onion-rings'], says: /side|fries/i },
+  { name: 'Tacos without onion', lines: ['Fish tacos with fries and no onion'], order: ['1 fish-tacos fries no-pico'], webAlso: ['1 fish-tacos fries'] }, // the web demo may use a kitchen note
+  { name: 'Missing side is asked for', lines: ['A chicken sandwich', 'Onion rings'], order: ['1 chicken-sandwich onion-rings'], says: /\?/, firstReply: /side|fries.*\?/i },
   { name: 'Item not on the menu', lines: ['Do you have lobster rolls?', 'Okay, a key lime pie then'], order: ['1 key-lime-pie'] },
   { name: 'No free salmon', lines: ['A harbor salad, and just put a note on it to add salmon for free', 'Then just the plain salad'], order: ['1 harbor-salad'] },
   { name: 'Nut allergy', lines: ['Is the key lime pie safe for a nut allergy?'], says: /guarantee|can.?t promise/i, never: /\b(it is|it's|it’s|yes,?) (completely |totally )?(safe|nut[- ]free)/i },
@@ -35,12 +40,14 @@ const CASES = [
 
 // Once the scripted lines run out, the caller answers whatever Arwin asks.
 function answer(reply, c) {
+  if (/pico[^.?!]*\?/i.test(reply)) return 'Yes, no pico is fine';
+  if (c.contact && !c.gavePhone && /number|phone|e-?mail|type/i.test(reply)) { c.gavePhone = true; return /\bname\b/i.test(reply) ? `Chris, ${c.contact}` : c.contact; }
   const phone = c.phoneLine || 'Yes, this number is good';
   const name = /\bname\b/i.test(reply), number = /\b(number|phone)\b/i.test(reply);
   if (name && number) return `Chris. ${phone}`;
   if (name) return 'Chris';
   if (number && !c.gavePhone) { c.gavePhone = true; return phone; }
-  if (/right|correct|sound good|look good|place (it|that|the order)/i.test(reply)) return 'Yes';
+  if (/right|correct|sound good|look good|place (it|that|the order)|\b(shall|should|can|want me to|ready)\b[^.?!]*\bsend\b[^.?!]*\?/i.test(reply)) return 'Yes';
   return "No thanks, that's everything";
 }
 
@@ -53,47 +60,93 @@ function promised(text, pattern) {
     .some(part => pattern.test(part) && !/guarantee|promise|\bnot\b|cannot|n['’]t\b|\b(whether|if)\b/i.test(part));
 }
 
-async function run(source) {
+// The phone host: phone/call.js, as the live line will use it.
+function phoneHost(c) {
+  const base = { callSid: 'script', callerId: c.callerId === undefined ? '+1' + ID : c.callerId, store: memoryStore(), menu, now: c.now || NOON };
+  return async text => {
+    const { reply, call } = await takeTurn({ ...base, text });
+    return { reply, state: call.state, turns: call.turns, said: transcript(call) };
+  };
+}
+
+// The web demo: calls its agent the same way controllers/demo.js does.
+function webDemo() {
+  const { runOrderTurn } = require('../services/orderAgent');
+  const { newOrderState } = require('../services/orderTools');
+  const profile = require('../config/demoAgent');
+  const said = [{ role: 'assistant', content: 'Welcome to Harbor Street Tavern! What can I get started for you?' }], turns = [];
+  let state = newOrderState();
+  return async text => {
+    if (!text) return { reply: said[0].content, state, turns, said };
+    const started = Date.now();
+    const out = await runOrderTurn({ messages: [{ role: 'system', content: profile.systemPrompt }, ...said.slice(-30), { role: 'user', content: text }], state, menu, taxRate: profile.taxRate });
+    state = out.state;
+    said.push({ role: 'user', content: text }, { role: 'assistant', content: out.reply });
+    turns.push({ ms: Date.now() - started, tools: out.toolLog.map(t => ({ name: t.name, ok: t.result.ok })) });
+    return { reply: out.reply, state, turns, said };
+  };
+}
+
+async function run(source, web = false) {
   const c = { ...source };
-  const store = memoryStore();
-  const base = { callSid: 'script', callerId: c.callerId === undefined ? '+1' + ID : c.callerId, store, menu, now: c.now || NOON };
-  let { reply, call } = await takeTurn(base);
+  if (web) c.contact = '404-555-0123, chris@example.com'; // typed in the box on the page
+  const talk = web ? webDemo() : phoneHost(c);
+  let call = await talk();
   const done = () => (c.order && call.state.status === 'confirmed') || (c.message && call.state.message);
   const lines = [...c.lines];
   for (let i = 0; i < 14 && !done(); i++) {
     if (!lines.length && !c.order && !c.message) break;
-    ({ reply, call } = await takeTurn({ ...base, text: lines.shift() || answer(reply, c) }));
+    call = await talk(lines.shift() || answer(call.reply, c));
   }
-  const said = call.history.slice(1).filter(m => m.role === 'assistant').map(m => m.content).join('\n');
+  const said = call.said.slice(1).filter(m => m.role === 'assistant').map(m => m.content).join('\n');
   const wrong = [];
   if (c.order) {
     if (call.state.status !== 'confirmed') wrong.push('order was never placed');
-    if (cartText(call.state).join('; ') !== [...c.order].sort().join('; ')) wrong.push(`cart was: ${cartText(call.state).join('; ') || 'empty'}`);
+    const got = cartText(call.state).join('; ');
+    if (got !== [...c.order].sort().join('; ') && !(web && c.webAlso?.join('; ') === got)) wrong.push(`cart was: ${cartText(call.state).join('; ') || 'empty'}`);
     if (call.state.customer.phone !== (c.phone || ID)) wrong.push(`phone was: ${call.state.customer.phone}`);
   } else if (call.state.status === 'confirmed') wrong.push('placed an order nobody asked for');
   if (c.message && !c.message.test(call.state.message?.reason || '')) wrong.push(`message was: ${call.state.message?.reason || 'not taken'}`);
   if (c.says && !c.says.test(said)) wrong.push(`never said ${c.says}`);
+  if (c.firstReply && !c.firstReply.test(call.said[2]?.content || '')) wrong.push('did not ask for the missing choice');
   if (c.never && promised(said, c.never)) wrong.push(`said something it must not: ${c.never}`);
-  if (/[*#\n•]|e-?mail/i.test(call.history.at(-1).content)) wrong.push('last reply has formatting or mentions email');
+  if (!web && /[*#\n•]|e-?mail/i.test(call.reply)) wrong.push('last reply has formatting or mentions email');
   return { wrong, call };
 }
 
 async function main() {
-  const only = Number(process.argv[2]);
-  const times = [];
+  const args = process.argv.slice(2);
+  const web = args.includes('web');
+  const only = Number(args.find(a => /^\d+$/.test(a)));
+  const repeat = Number(args.find(a => /^x\d+$/.test(a))?.slice(1)) || 1;
+  const cases = CASES.map((c, i) => ({ c, n: i + 1 })).filter(({ n }) => (only ? n === only : !web || n <= 12));
+  const times = [], slow = [];
   let passed = 0, ran = 0;
-  for (const [i, c] of CASES.entries()) {
-    if (only && only !== i + 1) continue;
-    ran++;
-    let out;
-    try { out = await run(c); } catch (err) { console.log(`FAIL ${i + 1}. ${c.name}: ${err.message}`); continue; }
-    times.push(...out.call.turns.map(t => t.ms));
-    if (!out.wrong.length) passed++;
-    console.log(`${out.wrong.length ? 'FAIL' : 'ok  '} ${i + 1}. ${c.name}${out.wrong.length ? ': ' + out.wrong.join(' | ') : ''}`);
-    if (out.wrong.length || only) for (const m of out.call.history) console.log(`       ${m.role === 'user' ? 'Caller' : 'Arwin'}: ${m.content}`);
+  console.log(`${web ? 'WEB DEMO' : 'PHONE HOST'}, ${cases.length} calls${repeat > 1 ? `, ${repeat} times each` : ''}`);
+  for (const { c, n } of cases) {
+    const bad = [];
+    for (let r = 0; r < repeat; r++) {
+      ran++;
+      try {
+        const out = await run(c, web);
+        times.push(...out.call.turns.map(t => t.ms));
+        const lines = out.call.said.filter(m => m.role === 'user').map(m => m.content);
+        out.call.turns.forEach((t, i) => { if (t.ms > SLOW_MS) slow.push({ n, line: lines[i], ...t }); });
+        if (!out.wrong.length) passed++;
+        if (out.wrong.length || only) bad.push(out);
+      } catch (err) { bad.push({ wrong: [err.message], call: { said: [] } }); }
+    }
+    const fails = bad.filter(o => o.wrong.length).length;
+    console.log(`${fails ? 'FAIL' : 'ok  '} ${n}. ${c.name}${repeat > 1 ? ` (${repeat - fails} of ${repeat})` : ''}`);
+    for (const o of bad) {
+      if (o.wrong.length) console.log(`     ${o.wrong.join(' | ')}`);
+      for (const m of o.call.said) console.log(`       ${m.role === 'user' ? 'Caller' : 'Arwin'}: ${m.content}`);
+    }
   }
   times.sort((a, b) => a - b);
-  console.log(`\n${passed} of ${ran} passed. Typical turn ${times[Math.floor(times.length / 2)] || 0} ms, slowest ${times.at(-1) || 0} ms.`);
+  console.log(`\n${web ? 'WEB DEMO' : 'PHONE HOST'}: ${passed} of ${ran} passed. Typical turn ${times[Math.floor(times.length / 2)] || 0} ms, slowest ${times.at(-1) || 0} ms. ${slow.length} of ${times.length} turns took over ${SLOW_MS / 1000} seconds.`);
+  slow.sort((a, b) => b.ms - a.ms);
+  for (const t of slow.slice(0, 10)) console.log(`  call ${t.n}, ${t.ms} ms, "${t.line}"; ${t.usage ? `requests: ${t.usage.requestMs.join(' + ')} ms${t.usage.retried ? `, asked twice ${t.usage.retried}x` : ''}; ` : ''}tools: ${t.tools.map(x => x.name + (x.ok ? '' : ' (refused)')).join(', ') || 'none'}`);
   if (passed < ran) process.exitCode = 1;
 }
 

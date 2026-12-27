@@ -7,7 +7,7 @@ const inAWeek = () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 const PhoneCallSchema = new Schema({
   callSid: { type: String, required: true, unique: true }, // Twilio's call ID, or "test-..." when simulated
   callerId: String,
-  history: { type: [new Schema({ role: String, content: String }, { _id: false })], default: [] },
+  history: { type: [Schema.Types.Mixed], default: [] }, // OpenAI messages, including tool calls
   state: Schema.Types.Mixed, // cart, customer, status, message
   turns: { type: [Schema.Types.Mixed], default: [] }, // { ms, tools, usage }
   expiresAt: { type: Date, default: inAWeek }

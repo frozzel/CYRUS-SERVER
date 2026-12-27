@@ -28,11 +28,14 @@ async function takeTurn({ callSid, callerId, text, store, menu, client, now }) {
       totals: totals(state.cart, profile.taxRate), pickupTime, status: 'placed'
     })
   });
-  call.history = [...history, { role: 'assistant', content: out.reply }];
+  call.history = [...history, ...out.added];
   call.state = out.state;
   call.turns = [...call.turns, { ms: Date.now() - started, tools: out.toolLog, usage: out.usage }];
   await store.saveCall(call);
   return { reply: out.reply, call };
 }
 
-module.exports = { takeTurn };
+// What was said out loud, without the tool calls.
+const transcript = call => call.history.filter(m => (m.role === 'user' || m.role === 'assistant') && m.content).map(({ role, content }) => ({ role, content }));
+
+module.exports = { takeTurn, transcript };

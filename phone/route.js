@@ -8,7 +8,7 @@ const { loadMenu } = require('../services/menu');
 const { CHAT_MODEL } = require('../config/models');
 const profile = require('./config');
 const { mongoStore } = require('./store');
-const { takeTurn } = require('./call');
+const { takeTurn, transcript } = require('./call');
 
 const PRICE = { input: 0.10, cached: 0.01, output: 0.50 }; // gpt-6-luna, dollars per million tokens
 const validId = id => typeof id === 'string' && /^[\w-]{3,64}$/.test(id);
@@ -65,7 +65,7 @@ function createRouter({ store = mongoStore(), client, menu, now } = {}) {
     try {
       const call = await store.getCall(req.params.callSid);
       if (!call) return res.status(404).json({ error: 'No such call. Calls are deleted after 7 days.' });
-      res.json({ ...view(call), transcript: call.history, turnLog: call.turns });
+      res.json({ ...view(call), transcript: transcript(call), turnLog: call.turns });
     } catch (err) {
       res.status(500).json({ error: 'Call lookup failed', details: err.message });
     }

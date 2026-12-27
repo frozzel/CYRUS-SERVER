@@ -4,6 +4,7 @@
 const shared = require('../services/orderTools');
 const { summarize } = require('../services/cart');
 const { pickup } = require('./hours');
+const { readBack } = require('./speech');
 
 const ITEM_TOOLS = ['add_item', 'update_item', 'remove_item'];
 const fn = (name, description, properties, required = []) => ({
@@ -16,10 +17,62 @@ const contact = { name: { type: 'string' }, phone: { type: 'string' }, useCaller
 // returns it, so asking for it again would only add silence on the line.
 const tools = [
   ...shared.tools.filter(t => ITEM_TOOLS.includes(t.function.name)),
-  fn('set_customer', 'Save the pickup name and phone number. Set useCallerId to true only after the caller agrees to use the number they are calling from.', contact),
+  fn('checkout', 'Call this when the caller is done ordering, and again each time they give a name or phone number. Pass whatever they just gave. Set useCallerId to true only if they said the number they are calling from is good. The next question, and then the full read-back with the total, is spoken for you.', contact),
   fn('take_message', 'Leave a message for the manager to call back. Needs a name, a phone number and the reason.', { ...contact, reason: { type: 'string' } }, ['reason']),
-  fn('confirm_order', 'Place the order. Only call after reading the items and total back and the caller clearly says yes.', { guestConfirmed: { type: 'boolean' } }, ['guestConfirmed'])
+  fn('confirm_order', 'Place the order. Only call after the order was read back and the caller clearly said yes.', { guestConfirmed: { type: 'boolean' } }, ['guestConfirmed'])
 ];
+
+// Other words callers use for things on the menu.
+const ALSO_CALLED = {
+  soda: ['coke', 'pepsi', 'cola', 'sprite', '7up', '7-up', 'seven up', 'tea', 'drink', 'pop'],
+  'side-fries': ['fry'], 'key-lime-pie': ['dessert'], 'chips-queso': ['nacho'],
+  fries: ['fry'], cola: ['coke', 'pepsi'], 'lemon-lime': ['sprite', '7up', '7-up', 'seven up'], 'no-pico': ['onion'], 'add-guac': ['guac'], 'no-crema': ['cream']
+};
+const PLAIN = new Set(['the', 'and', 'add', 'side', 'harbor', 'blackened', 'crispy', 'fountain', 'grilled', 'dry']);
+
+// Has this item or choice really come up on the call? The caller must have said it, or
+// taken it when Arwin just offered it. "No thanks, that's everything" can't add anything.
+const DONE = /^(no|nope|nah)\b[\s,.!]*(thanks|thank you|nothing|that['’]?s (it|all|everything|good)|i['’]?m (good|fine|ok|okay|all set)|$)|^(that['’]?s|that is|that['’]?ll be) (it|all|everything)\b/i;
+function cameUp({ name, id }, { callerSaid, latest, lastArwin }) {
+  const words = [...name.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !PLAIN.has(w)).map(w => w.replace(/s$/, '')), ...(ALSO_CALLED[id] || [])];
+  const pattern = new RegExp(`\\b(${words.join('|')})`, 'i');
+  if (pattern.test(latest)) return true;
+  return !DONE.test(latest.trim()) && (pattern.test(callerSaid) || pattern.test(lastArwin));
+}
+
+// The same item with the same choices is already on the order. Asking for more is a
+// quantity change, so a second identical line is always a mistake.
+const lineKey = l => JSON.stringify([l.itemId, l.modifiers.map(m => m.optionId).sort(), (l.notes || '').trim().toLowerCase()]);
+
+function problemWith(line, before, state, menu, { heard }) {
+  const twin = state.cart.lines.find(l => l.lineId !== line.lineId && lineKey(l) === lineKey(line));
+  if (twin && !before) return `Not added: that is already on the order as line ${twin.lineId}, quantity ${twin.qty}. If the caller asked for more, use update_item to change its quantity. Otherwise leave it alone.`;
+  if (twin) return `Not changed: line ${twin.lineId} is already exactly that. If the caller only wants one, remove line ${line.lineId}; if they want more, change the quantity of line ${twin.lineId}.`;
+  if (!heard) return null;
+  const item = menu.find(m => m.itemId === line.itemId);
+  if ((!before || DONE.test(heard.latest.trim())) && !cameUp({ name: line.name, id: line.itemId }, heard)) {
+    return `Not ${before ? 'changed' : 'added'}: the caller did not ask for the ${line.name}. Leave the order as it is.`;
+  }
+  const had = new Set((before?.modifiers || []).map(m => m.optionId));
+  const guess = line.modifiers.find(m => !had.has(m.optionId) && !cameUp({ name: m.name, id: m.optionId }, heard));
+  if (!guess) return null;
+  const group = item.modifierGroups.find(g => g.groupId === guess.groupId);
+  return group.required
+    ? `Not saved: the caller has not chosen a ${group.name.toLowerCase()} for the ${line.name}. Ask which they want: ${group.options.map(o => o.name).join(', ')}.`
+    : `Not saved: the caller did not ask for "${guess.name}". Leave it off.`;
+}
+
+function changeItems(name, args, state, menu, opts) {
+  const out = shared.runTool(name, args, state, menu, { taxRate: opts.taxRate });
+  if (!out.result.ok) return out;
+  if (name !== 'remove_item') {
+    const { lines } = out.state.cart;
+    const line = name === 'add_item' ? lines.at(-1) : lines.find(l => l.lineId === args.lineId);
+    const problem = problemWith(line, state.cart.lines.find(l => l.lineId === line.lineId), out.state, menu, opts);
+    if (problem) return fail(state, problem);
+  }
+  return withTotals(out);
+}
 
 const dollars = cents => `$${(cents / 100).toFixed(2)}`;
 const fail = (state, error) => ({ state, result: { ok: false, error } });
@@ -37,7 +90,7 @@ function currentOrder(state, menu, { taxRate }) {
 
 // askedNumber: has Arwin asked about the phone number on this call? The caller's own
 // number is only used after that, so it is never saved without them knowing.
-function setCustomer(args, state, { callerId, askedNumber }) {
+function saveContact(args, state, { callerId, askedNumber }) {
   const customer = { ...state.customer };
   if (args.name) customer.name = String(args.name).trim().slice(0, 60);
   if (args.useCallerId || args.phone) {
@@ -59,7 +112,7 @@ function setCustomer(args, state, { callerId, askedNumber }) {
 const missingContact = customer => ['name', 'phone'].filter(k => !customer?.[k]);
 
 function takeMessage(args, state, opts) {
-  const out = setCustomer(args, state, opts);
+  const out = saveContact(args, state, opts);
   if (!out.result.ok) return out;
   const missing = missingContact(out.state.customer);
   if (missing.length) return fail(out.state, `Still need the caller's ${missing.join(' and ')}.`);
@@ -68,14 +121,44 @@ function takeMessage(args, state, opts) {
   return { state: { ...out.state, message: { ...out.state.customer, reason } }, result: { ok: true, saved: true } };
 }
 
+// Moves the end of the call along: name, then number, then the read-back. The code picks
+// and says the next line, so Arwin can't skip the read-back or get the total wrong.
+function checkout(args, state, opts) {
+  if (!state.cart.lines.length) return fail(state, 'The order is empty. Ask what they would like.');
+  const customer = { ...state.customer };
+  const askedName = !opts.arwinSaid || opts.arwinSaid.some(t => /\bname\b/i.test(t));
+  const first = String(args.name || '').trim().split(/\s+/)[0].toLowerCase();
+  if (first && (askedName || opts.heard.callerSaid.toLowerCase().includes(first))) customer.name = String(args.name).trim().slice(0, 60);
+
+  const callerNumber = shared.normalizePhone(opts.callerId);
+  let badNumber = false;
+  if (args.useCallerId || args.phone) {
+    const phone = args.useCallerId ? callerNumber : shared.normalizePhone(args.phone);
+    if (!phone) badNumber = !args.useCallerId;
+    else if (phone !== callerNumber || opts.askedNumber) customer.phone = phone;
+  }
+  const next = { ...state, customer };
+  const say = (step, line) => ({ state: next, result: { ok: true, spoken: step }, line });
+  if (!customer.name) return say('asked for the name', 'What name should I put that under?');
+  if (badNumber) return say('asked for the number again', 'Sorry, I need all ten digits. What was that number again?');
+  if (!customer.phone) {
+    return callerNumber && !opts.askedNumber
+      ? say('asked about the caller ID number', "Is the number you're calling from the best one?")
+      : say('asked for the number', "What's the best phone number for the order?");
+  }
+  const digits = customer.phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3');
+  return say('read the order back', (customer.phone === callerNumber ? '' : `I have your number as ${digits}. `) + readBack(next));
+}
+
 // placeOrder(state, { pickupTime }) saves and sends the order. It runs BEFORE the caller
 // is told anything, and if it throws the order stays open and the caller hears the truth.
-async function confirmOrder(args, state, { taxRate, prepMinutes, store, now, placeOrder, turn }) {
+async function confirmOrder(args, state, { taxRate, prepMinutes, store, now, placeOrder, arwinSaid, heard }) {
   if (!args.guestConfirmed) return fail(state, 'Read the order and total back and get a clear yes first.');
   if (!state.cart.lines.length) return fail(state, 'The order is empty.');
   const missing = missingContact(state.customer);
   if (missing.length) return fail(state, `Still need the caller's ${missing.join(' and ')}.`);
-  if (turn?.cartChanged) return fail(state, 'The order just changed. Read the new order and total back and get a yes first.');
+  if (arwinSaid && !arwinSaid.some(t => t.includes(readBack(state)))) return fail(state, 'This exact order has not been read back yet. Call checkout.');
+  if (heard && /^(no|nope|nah|wait|hold on|actually)\b/i.test(heard.latest.trim()) && !/right|correct|good|perfect/i.test(heard.latest)) return fail(state, 'The caller did not say yes. Ask what to change.');
 
   const ready = pickup(store, prepMinutes, now);
   if (placeOrder) {
@@ -95,12 +178,8 @@ async function confirmOrder(args, state, { taxRate, prepMinutes, store, now, pla
 async function runTool(name, args, state, menu, opts) {
   if (name === 'take_message') return takeMessage(args, state, opts);
   if (state.status === 'confirmed') return fail(state, 'This order was already placed.');
-  if (ITEM_TOOLS.includes(name)) {
-    const out = withTotals(shared.runTool(name, args, state, menu, { taxRate: opts.taxRate }));
-    if (out.result.ok && opts.turn) opts.turn.cartChanged = true;
-    return out;
-  }
-  if (name === 'set_customer') return setCustomer(args, state, opts);
+  if (ITEM_TOOLS.includes(name)) return changeItems(name, args, state, menu, opts);
+  if (name === 'checkout') return checkout(args, state, opts);
   if (name === 'confirm_order') return withTotals(await confirmOrder(args, state, opts));
   return fail(state, `Unknown tool ${name}.`);
 }

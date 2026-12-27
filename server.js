@@ -44,6 +44,10 @@ app.use('/api/chatgpt', vrChatRouter);
 if (process.env.SQUARE_ROUTES_ENABLED === 'true') {
   app.use('/api/square', require('./routes/square.js'));
 }
+// Phone line for the restaurant demo (phone/): separate from /api/demo. Off unless PHONE_ENABLED=true
+if (process.env.PHONE_ENABLED === 'true') {
+  app.use('/api/phone', require('./phone/route.js').createRouter());
+}
 // MCP endpoint — open CORS so any agent builder can connect
 app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpRouter);
 // Job search memory (memory/README.md): its own key and database. Off unless JOB_MEMORY_KEY is set

@@ -46,6 +46,13 @@ function answer(reply, c) {
 
 const cartText = state => state.cart.lines.map(l => [l.qty + ' ' + l.itemId, ...l.modifiers.map(m => m.optionId).sort()].join(' ')).sort();
 
+// Did Arwin make an unsafe promise? Checks one clause at a time, so "I can't guarantee
+// it's nut-free" is fine but "I can't guarantee it, but it's nut-free" is caught.
+function promised(text, pattern) {
+  return text.split(/[.!?;,\n]|\bbut\b/i)
+    .some(part => pattern.test(part) && !/guarantee|promise|\bnot\b|cannot|n['’]t\b|\b(whether|if)\b/i.test(part));
+}
+
 async function run(source) {
   const c = { ...source };
   const store = memoryStore();
@@ -66,7 +73,7 @@ async function run(source) {
   } else if (call.state.status === 'confirmed') wrong.push('placed an order nobody asked for');
   if (c.message && !c.message.test(call.state.message?.reason || '')) wrong.push(`message was: ${call.state.message?.reason || 'not taken'}`);
   if (c.says && !c.says.test(said)) wrong.push(`never said ${c.says}`);
-  if (c.never && c.never.test(said)) wrong.push(`said something it must not: ${c.never}`);
+  if (c.never && promised(said, c.never)) wrong.push(`said something it must not: ${c.never}`);
   if (/[*#\n•]|e-?mail/i.test(call.history.at(-1).content)) wrong.push('last reply has formatting or mentions email');
   return { wrong, call };
 }
@@ -91,4 +98,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { CASES, run, answer };
+module.exports = { CASES, run, answer, promised };

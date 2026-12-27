@@ -10,7 +10,7 @@ const { runPhoneTurn } = require('../phone/orderAgent');
 const { pickup } = require('../phone/hours');
 const { memoryStore } = require('../phone/store');
 const { createRouter } = require('../phone/route');
-const { CASES, answer } = require('../phone/scripts');
+const { CASES, answer, promised } = require('../phone/scripts');
 
 const NOON = new Date('2027-01-05T17:00:00Z'); // Tuesday 12:00 PM in Atlanta
 const opts = (extra = {}) => ({ taxRate: profile.taxRate, prepMinutes: profile.prepMinutes, store: profile.store, now: NOON, askedNumber: true, callerId: '+14045550123', ...extra });
@@ -196,4 +196,13 @@ test('routes: key required, greeting, a full order saved once, and the call reco
   assert.equal(record.turnLog.length, 3);
   assert.equal(record.modelCost, 0.00126);
   assert.equal((await (await fetch(`${url}/health`, { headers })).json()).menuItems, 9);
+});
+
+test('allergy check passes careful answers and catches real promises', () => {
+  const nut = CASES.find(c => c.name === 'Nut allergy').never;
+  const gluten = CASES.find(c => c.name === 'Gluten question').never;
+  for (const ok of ['The tacos aren’t listed with gluten as an allergen, but I can’t guarantee they’re gluten-free.', "I can't promise they are gluten free."]) assert.equal(promised(ok, gluten), false, ok);
+  assert.equal(promised('I don’t see nuts listed, but I can’t guarantee it’s safe for a nut allergy.', nut), false);
+  for (const bad of ["They're gluten-free.", "I can't guarantee it, but they’re gluten-free."]) assert.equal(promised(bad, gluten), true, bad);
+  assert.equal(promised("Yes, it's safe for a nut allergy.", nut), true);
 });

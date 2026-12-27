@@ -88,11 +88,26 @@ function currentOrder(state, menu, { taxRate }) {
   return withTotals(shared.runTool('get_order', {}, state, menu, { taxRate })).result;
 }
 
+// A name or number is only saved if the caller really said it, so Arwin can't make one up.
+function saidName(name, heard) {
+  if (!heard) return true;
+  const letters = t => String(t).toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''); // also matches "C-H-R-I-S"
+  const first = letters(String(name).trim().split(/\s+/)[0]);
+  return !!first && letters(heard.callerSaid).includes(first);
+}
+
+const DIGIT = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+function saidNumber(phone, heard) {
+  if (!heard) return true;
+  const spoken = heard.callerSaid.toLowerCase().split(/[^a-z0-9]+/).map(w => (w in DIGIT ? DIGIT[w] : w.replace(/\D/g, ''))).join('');
+  return spoken.includes(phone);
+}
+
 // askedNumber: has Arwin asked about the phone number on this call? The caller's own
 // number is only used after that, so it is never saved without them knowing.
-function saveContact(args, state, { callerId, askedNumber }) {
+function saveContact(args, state, { callerId, askedNumber, heard }) {
   const customer = { ...state.customer };
-  if (args.name) customer.name = String(args.name).trim().slice(0, 60);
+  if (args.name && saidName(args.name, heard)) customer.name = String(args.name).trim().slice(0, 60);
   if (args.useCallerId || args.phone) {
     const fromCallerId = shared.normalizePhone(callerId);
     const phone = args.useCallerId ? fromCallerId : shared.normalizePhone(args.phone);
@@ -104,6 +119,7 @@ function saveContact(args, state, { callerId, askedNumber }) {
     if (phone === fromCallerId && !askedNumber) {
       return fail({ ...state, customer }, 'Phone not saved. First ask the caller if the number they are calling from is the best one.');
     }
+    if (phone !== fromCallerId && !saidNumber(phone, heard)) return fail({ ...state, customer }, 'The caller did not give that number. Ask for the best number to call back.');
     customer.phone = phone;
   }
   return { state: { ...state, customer }, result: { ok: true, customer } };
@@ -126,16 +142,14 @@ function takeMessage(args, state, opts) {
 function checkout(args, state, opts) {
   if (!state.cart.lines.length) return fail(state, 'The order is empty. Ask what they would like.');
   const customer = { ...state.customer };
-  const askedName = !opts.arwinSaid || opts.arwinSaid.some(t => /\bname\b/i.test(t));
-  const first = String(args.name || '').trim().split(/\s+/)[0].toLowerCase();
-  if (first && (askedName || opts.heard.callerSaid.toLowerCase().includes(first))) customer.name = String(args.name).trim().slice(0, 60);
+  if (args.name && saidName(args.name, opts.heard)) customer.name = String(args.name).trim().slice(0, 60);
 
   const callerNumber = shared.normalizePhone(opts.callerId);
   let badNumber = false;
   if (args.useCallerId || args.phone) {
     const phone = args.useCallerId ? callerNumber : shared.normalizePhone(args.phone);
     if (!phone) badNumber = !args.useCallerId;
-    else if (phone !== callerNumber || opts.askedNumber) customer.phone = phone;
+    else if (phone === callerNumber ? opts.askedNumber : saidNumber(phone, opts.heard)) customer.phone = phone;
   }
   const next = { ...state, customer };
   const say = (step, line) => ({ state: next, result: { ok: true, spoken: step }, line });

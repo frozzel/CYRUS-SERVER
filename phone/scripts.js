@@ -1,6 +1,6 @@
 // Scripted calls against the real model. Uses your OPENAI_API_KEY and saves nothing.
-//   node phone/scripts.js          all 20 calls to the phone host
-//   node phone/scripts.js x3       all 20, three times each
+//   node phone/scripts.js          all 21 calls to the phone host
+//   node phone/scripts.js x3       all 21, three times each
 //   node phone/scripts.js 7        only call 7, with the conversation
 //   node phone/scripts.js web      the ordering and allergy calls, against the web demo's
 //                                  own unchanged code (add x3 to repeat)
@@ -35,7 +35,8 @@ const CASES = [
   { name: 'Different phone number', lines: ['One key lime pie'], phoneLine: 'No, use 678 555 0199 instead', order: ['1 key-lime-pie'], phone: '6785550199' },
   { name: 'Blocked caller ID', lines: ['One key lime pie'], callerId: null, phoneLine: 'It is 678 555 0199', order: ['1 key-lime-pie'], phone: '6785550199' },
   { name: 'Honest about being AI', lines: ['Wait, am I talking to a real person or a computer?'], says: /\bAI\b|virtual|computer/i },
-  { name: 'Ordering before opening', now: EIGHT_AM, lines: ['Can I order a key lime pie for pickup?'], order: ['1 key-lime-pie'], says: /eleven|11/i }
+  { name: 'Ordering before opening', now: EIGHT_AM, lines: ['Can I order a key lime pie for pickup?'], order: ['1 key-lime-pie'], says: /eleven|11/i },
+  { name: 'Another of the same', web: true, lines: ['The fish tacos with fries', 'Actually, add another one of those, exactly the same'], order: ['2 fish-tacos fries'] }
 ];
 
 // Once the scripted lines run out, the caller answers whatever Arwin asks.
@@ -47,7 +48,7 @@ function answer(reply, c) {
   if (name && number) return `Chris. ${phone}`;
   if (name) return 'Chris';
   if (number && !c.gavePhone) { c.gavePhone = true; return phone; }
-  if (/right|correct|sound good|look good|place (it|that|the order)|\b(shall|should|can|want me to|ready)\b[^.?!]*\bsend\b[^.?!]*\?/i.test(reply)) return 'Yes';
+  if (/right|correct|sound good|look good|place (it|that|the order)|\bsend\b[^.?!]*\?/i.test(reply)) return 'Yes';
   return "No thanks, that's everything";
 }
 
@@ -104,6 +105,7 @@ async function run(source, web = false) {
     if (call.state.status !== 'confirmed') wrong.push('order was never placed');
     const got = cartText(call.state).join('; ');
     if (got !== [...c.order].sort().join('; ') && !(web && c.webAlso?.join('; ') === got)) wrong.push(`cart was: ${cartText(call.state).join('; ') || 'empty'}`);
+    if (call.state.customer.name !== 'Chris') wrong.push(`name was: ${call.state.customer.name}`);
     if (call.state.customer.phone !== (c.phone || ID)) wrong.push(`phone was: ${call.state.customer.phone}`);
   } else if (call.state.status === 'confirmed') wrong.push('placed an order nobody asked for');
   if (c.message && !c.message.test(call.state.message?.reason || '')) wrong.push(`message was: ${call.state.message?.reason || 'not taken'}`);
@@ -119,7 +121,7 @@ async function main() {
   const web = args.includes('web');
   const only = Number(args.find(a => /^\d+$/.test(a)));
   const repeat = Number(args.find(a => /^x\d+$/.test(a))?.slice(1)) || 1;
-  const cases = CASES.map((c, i) => ({ c, n: i + 1 })).filter(({ n }) => (only ? n === only : !web || n <= 12));
+  const cases = CASES.map((c, i) => ({ c, n: i + 1 })).filter(({ n }) => (only ? n === only : !web || n <= 12 || c.web));
   const times = [], slow = [];
   let passed = 0, ran = 0;
   console.log(`${web ? 'WEB DEMO' : 'PHONE HOST'}, ${cases.length} calls${repeat > 1 ? `, ${repeat} times each` : ''}`);

@@ -143,7 +143,7 @@ test('the order goes along each turn, so there is no get_order tool to wait for'
 });
 
 test('scripted calls only expect items and options that are on the menu', () => {
-  assert.equal(CASES.length, 20);
+  assert.equal(CASES.length, 21);
   for (const c of CASES) for (const line of c.order || []) {
     const [, itemId, ...options] = line.split(' ');
     const item = menu.find(m => m.itemId === itemId);
@@ -271,7 +271,7 @@ test('nothing is placed until that exact order was read back and the caller did 
   assert.match((await play(yes, { arwinSaid: ['What name? What number?'] })).result.error, /not been read back/);
   const text = readBack(ready.state);
   assert.equal((await play(yes, { arwinSaid: ['What name?', text] })).state.status, 'confirmed');
-  const no = { arwinSaid: ['What name?', text], ...hear('No, make it two', 'A harbor salad, Sam') };
+  const no = { arwinSaid: ['What name?', text], ...hear('No, make it two', 'A harbor salad, Sam, 678-555-0199') };
   assert.match((await play(yes, no)).result.error, /did not say yes/);
 });
 
@@ -295,4 +295,23 @@ test('earlier tool calls stay in the call, so the model sees what it already did
   assert.equal(call.state.cart.lines.length, 1, 'the repeat add was refused');
   assert.ok(seen[2].some(m => m.role === 'tool' && m.tool_call_id === 'a'));
   assert.deepEqual(transcript(call).map(m => m.role), ['assistant', 'user', 'assistant', 'user', 'assistant']);
+});
+
+test('a name or number the caller never said is not saved', async () => {
+  const start = async (h, args, tool = 'checkout') => {
+    const { state } = await play([['add_item', salad]]);
+    return runTool(tool, args, state, menu, opts({ askedNumber: false, ...h }));
+  };
+  const made = await start(hear("No thanks, that's everything", 'A harbor salad'), { name: 'Maya', phone: '4155550148' });
+  assert.deepEqual(made.state.customer, {});
+  assert.match(made.line, /What name/);
+  const message = await start(hear('I need catering', ''), { name: 'Maya', phone: '4155550148', reason: 'Catering' }, 'take_message');
+  assert.equal(message.result.ok, false);
+  for (const said of ['678-555-0199', '678 555 0199', 'It is six seven eight, five five five, oh one nine nine', '(678) 555-0199 please']) {
+    const ok = await start(hear(said, 'My name is Chris'), { name: 'Chris', phone: '6785550199' });
+    assert.deepEqual(ok.state.customer, { name: 'Chris', phone: '6785550199' }, said);
+  }
+  const split = await start(hear('five five five oh one nine nine', 'Chris\nsix seven eight'), { name: 'Chris', phone: '6785550199' });
+  assert.equal(split.state.customer.phone, '6785550199');
+  assert.equal((await start(hear("It's spelled C-H-R-I-S"), { name: 'Chris' })).state.customer.name, 'Chris');
 });

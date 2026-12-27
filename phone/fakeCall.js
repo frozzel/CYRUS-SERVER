@@ -17,7 +17,7 @@ async function main() {
   const store = memoryStore();
   let done = () => {};
   const server = http.createServer((req, res) => res.end());
-  attach(server, { store, menu, token: TOKEN, now: new Date('2027-01-05T17:00:00Z'), onTurn: t => done(t) });
+  attach(server, { store, menu, token: TOKEN, sendOrder: null, now: new Date('2027-01-05T17:00:00Z'), onTurn: t => done(t) });
   await new Promise(r => server.listen(0, r));
   const host = `127.0.0.1:${server.address().port}`;
   const firsts = [];

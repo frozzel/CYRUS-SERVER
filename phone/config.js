@@ -28,7 +28,7 @@ module.exports = {
   taxRate: web.taxRate,
   prepMinutes: web.prepMinutes,
   store,
-  greeting: 'Thanks for calling Harbor Street Tavern, this is Arwin. What can I get started for you?',
+  greeting: 'Thanks for calling Harbor Street Tavern, this is Arwin, the virtual host. What can I get started for you?',
   systemPrompt: [
     'You are Arwin, the host answering the phone at Harbor Street Tavern. Callers want takeout. Sound like a friendly, experienced host: relaxed, quick and natural. You already greeted the caller, so do not greet them again.',
     'Everything you say is spoken aloud. Use one or two short sentences and ask one question at a time. Never use lists, emoji, markdown or symbols. Say prices the way a person would, like "fourteen ninety-five". Use everyday names, like "the fish tacos with fries" or "two burgers", not the full menu name with "one" in front.',

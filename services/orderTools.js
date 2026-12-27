@@ -3,6 +3,7 @@
 // call is checked against the menu in services/cart.js.
 
 const cart = require('./cart');
+const { lineProblem, madeUpContact } = require('./orderGuards');
 
 const lineModifiers = {
   type: 'array',
@@ -99,9 +100,26 @@ function normalizePhone(phone) {
   return ten.length === 10 ? ten : null;
 }
 
+// The same item with the same choices and note is only ever one line; more of it is a
+// quantity change. Stops the model from ringing something in twice on a later turn.
+function refuseDuplicate(cartAfter, lineId, adding) {
+  const key = l => JSON.stringify([l.itemId, l.modifiers.map(m => m.optionId).sort(), (l.notes || '').trim().toLowerCase()]);
+  const line = cartAfter.lines.find(l => l.lineId === lineId);
+  const twin = cartAfter.lines.find(l => l.lineId !== lineId && key(l) === key(line));
+  if (!twin) return;
+  throw new cart.CartError(adding
+    ? `Not added: that is already on the order as line ${twin.lineId}, quantity ${twin.qty}. If the guest asked for more, use update_item to change its quantity. Otherwise leave it alone.`
+    : `Not changed: line ${twin.lineId} is already exactly that. If the guest only wants one, remove line ${lineId}; if they want more, change the quantity of line ${twin.lineId}.`);
+}
+
 // state: { cart, customer: { name, phone, email }, status: 'open' | 'confirmed' }
 // Returns { state, result } where result is sent back to the model as JSON.
-function runTool(name, args, state, menu, { taxRate } = {}) {
+// heard (optional) is what was said so far; with it, calls the guest never asked for are refused.
+function runTool(name, args, state, menu, { taxRate, heard } = {}) {
+  const checkLine = (cartAfter, lineId) => {
+    const problem = lineProblem(cartAfter.lines.find(l => l.lineId === lineId), state.cart.lines.find(l => l.lineId === lineId), menu, heard);
+    if (problem) throw new cart.CartError(problem);
+  };
   try {
     if (state.status === 'confirmed' && name !== 'get_order') {
       throw new cart.CartError('This order was already sent to the kitchen. Offer to start a new order.');
@@ -109,10 +127,14 @@ function runTool(name, args, state, menu, { taxRate } = {}) {
     switch (name) {
       case 'add_item': {
         const { cart: next, line } = cart.addItem(state.cart, menu, args);
+        refuseDuplicate(next, line.lineId, true);
+        checkLine(next, line.lineId);
         return { state: { ...state, cart: next }, result: { ok: true, added: line.lineId, order: cart.summarize(next, taxRate) } };
       }
       case 'update_item': {
         const { cart: next } = cart.updateItem(state.cart, menu, args);
+        refuseDuplicate(next, args.lineId, false);
+        checkLine(next, args.lineId);
         return { state: { ...state, cart: next }, result: { ok: true, order: cart.summarize(next, taxRate) } };
       }
       case 'remove_item': {
@@ -134,6 +156,8 @@ function runTool(name, args, state, menu, { taxRate } = {}) {
           if (!email) throw new cart.CartError('That email does not look right. Ask the guest to type it in the box below.');
           customer.email = email;
         }
+        const madeUp = madeUpContact({ name: args.name && customer.name, phone: args.phone && customer.phone, email: args.email && customer.email }, heard);
+        if (madeUp.length) throw new cart.CartError(`Not saved: the guest has not given that ${madeUp.join(' or ')}. Ask them for it; never make one up.`);
         return { state: { ...state, customer }, result: { ok: true, customer } };
       }
       case 'confirm_order': {

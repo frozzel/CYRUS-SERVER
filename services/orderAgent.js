@@ -4,6 +4,7 @@
 const { CHAT_MODEL, REASONING_EFFORT } = require('../config/models');
 const OpenAI = require('openai');
 const { tools, runTool } = require('./orderTools');
+const { heardFrom, contactIn } = require('./orderGuards');
 
 const MAX_STEPS = 6;
 
@@ -26,6 +27,9 @@ function menuForPrompt(menu) {
 // state: order state from newOrderState() or the saved conversation.
 // client: optional OpenAI client (inject a fake in tests).
 async function runOrderTurn({ messages, state, menu, client, model = CHAT_MODEL, reasoningEffort = REASONING_EFFORT, taxRate }) {
+  const heard = heardFrom(messages);
+  // Save a typed phone number and email right away instead of relying on the model to.
+  if (heard && state.status !== 'confirmed') state = { ...state, customer: { ...state.customer, ...contactIn(heard.latest) } };
   const openai = client || new OpenAI({ timeout: 20000, maxRetries: 1 });
   const convo = [
     ...messages,
@@ -45,7 +49,7 @@ async function runOrderTurn({ messages, state, menu, client, model = CHAT_MODEL,
     for (const call of msg.tool_calls) {
       let args = {};
       try { args = JSON.parse(call.function.arguments || '{}'); } catch { args = {}; }
-      const out = runTool(call.function.name, args, current, menu, { taxRate });
+      const out = runTool(call.function.name, args, current, menu, { taxRate, heard });
       current = out.state;
       toolLog.push({ name: call.function.name, args, result: out.result });
       convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(out.result) });

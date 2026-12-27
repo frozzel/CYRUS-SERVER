@@ -60,6 +60,8 @@ if (process.env.JOB_MEMORY_KEY) {
 
 /////////////////////////// start server ///////////////////////////
 const server = require('http').Server(app); // import http
+// Live phone calls: Twilio connects here over a WebSocket (phone/relay.js)
+if (process.env.PHONE_ENABLED === 'true') require('./phone/relay.js').attach(server);
 const PORT = process.env.PORT || 8080;
 
 /////////////////////// test server running ///////////////////////

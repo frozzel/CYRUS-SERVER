@@ -12,6 +12,17 @@ const { memoryStore } = require('../phone/store');
 const { createRouter } = require('../phone/route');
 const { CASES, answer, promised } = require('../phone/scripts');
 
+// Plays a message back the way OpenAI streams it, a few letters at a time.
+async function* stream(message, usage) {
+  const chunk = delta => ({ choices: [{ delta }] });
+  for (const bit of (message.content || '').match(/[\s\S]{1,7}/g) || []) yield chunk({ content: bit });
+  for (const [index, c] of (message.tool_calls || []).entries()) {
+    yield chunk({ tool_calls: [{ index, id: c.id, function: { name: c.function.name, arguments: '' } }] });
+    for (const bit of c.function.arguments.match(/[\s\S]{1,9}/g) || []) yield chunk({ tool_calls: [{ index, function: { arguments: bit } }] });
+  }
+  yield { choices: [], usage: usage || {} };
+}
+
 const NOON = new Date('2027-01-05T17:00:00Z'); // Tuesday 12:00 PM in Atlanta
 const opts = (extra = {}) => ({ taxRate: profile.taxRate, prepMinutes: profile.prepMinutes, store: profile.store, now: NOON, askedNumber: true, callerId: '+14045550123', ...extra });
 const salad = { itemId: 'harbor-salad', qty: 1 };
@@ -87,7 +98,7 @@ test('uses the same restaurant, tax and menu rules as the web demo', async () =>
   assert.equal(profile.restaurantId, web.restaurantId);
   assert.equal(profile.taxRate, web.taxRate);
   assert.equal((await play([['add_item', { itemId: 'lobster' }]])).result.ok, false);
-  assert.match((await play([['add_item', { itemId: 'fish-tacos' }]])).result.error, /Side/);
+  assert.match((await play([['add_item', { itemId: 'fish-tacos' }]])).result.error, /choose the side/);
 });
 
 test('greets like a host and only admits to being an AI when asked', () => {
@@ -101,7 +112,7 @@ test('a full turn runs the tools and keeps the prompt and menu first', async () 
     { role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'add_item', arguments: JSON.stringify(salad) } }] },
     { role: 'assistant', content: 'One Harbor Salad. Anything else?' }
   ];
-  const client = { chat: { completions: { create: async req => { seen.push({ ...req, messages: [...req.messages] }); return { choices: [{ message: script.shift() }] }; } } } };
+  const client = { chat: { completions: { create: async req => { seen.push({ ...req, messages: [...req.messages] }); return stream(script.shift()); } } } };
   const out = await runPhoneTurn({ history: [{ role: 'user', content: 'A Harbor Salad please' }], state: newOrderState(), menu, callerId: '+14045550123', client });
   assert.match(out.reply, /Harbor Salad/);
   assert.equal(out.state.cart.lines.length, 1);
@@ -166,7 +177,7 @@ test('routes: key required, greeting, a full order saved once, and the call reco
     tool('add_item', salad), { role: 'assistant', content: 'Got it. Is the number you called from the best one?' },
     tool('checkout', { name: 'Sam', useCallerId: true })
   ];
-  const client = { chat: { completions: { create: async () => ({ choices: [{ message: script.shift() }], usage: { prompt_tokens: 2000, completion_tokens: 20 } }) } } };
+  const client = { chat: { completions: { create: async () => stream(script.shift(), { prompt_tokens: 2000, completion_tokens: 20 }) } } };
   const store = memoryStore();
   const app = express();
   app.use(express.json());
@@ -223,7 +234,7 @@ const hear = (latest, before = '', lastArwin = '') => ({ heard: { callerSaid: `$
 
 test('a choice nobody said is refused; one that was said or offered is fine', async () => {
   const add = (itemId, groupId, optionId, h) => play([['add_item', { itemId, modifiers: groupId ? [{ groupId, optionIds: [optionId] }] : [] }]], h);
-  assert.match((await add('chicken-sandwich', 'side', 'fries', hear('A chicken sandwich'))).result.error, /has not chosen a side/);
+  assert.match((await add('chicken-sandwich', 'side', 'fries', hear('A chicken sandwich'))).result.error, /choose the side/);
   assert.equal((await add('chicken-sandwich', 'side', 'onion-rings', hear('Onion rings', 'A chicken sandwich'))).result.ok, true);
   assert.equal((await add('chicken-sandwich', 'side', 'fries', hear('Yes', 'A chicken sandwich', 'Want fries with that?'))).result.ok, true);
   assert.equal((await add('soda', 'flavor', 'cola', hear('Just a coke'))).result.ok, true);
@@ -277,7 +288,7 @@ test('nothing is placed until that exact order was read back and the caller did 
 
 test('a slow model request is asked again and the first answer wins', async () => {
   let n = 0;
-  const client = { chat: { completions: { create: () => (++n === 1 ? new Promise(() => {}) : Promise.resolve({ choices: [{ message: { content: 'We close at ten tonight.' } }] })) } } };
+  const client = { chat: { completions: { create: () => (++n === 1 ? new Promise(() => {}) : Promise.resolve(stream({ content: 'We close at ten tonight.' }))) } } };
   const out = await runPhoneTurn({ history: [{ role: 'user', content: 'When do you close?' }], state: newOrderState(), menu, callerId: null, client });
   assert.equal(out.reply, 'We close at ten tonight.');
   assert.equal(out.usage.retried, 1);
@@ -288,7 +299,7 @@ test('earlier tool calls stay in the call, so the model sees what it already did
   const add = id => ({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'add_item', arguments: '{"itemId":"side-fries"}' } }] });
   const script = [add('a'), { role: 'assistant', content: 'Fries, got it.' }, add('b'), { role: 'assistant', content: 'What name?' }];
   const seen = [];
-  const client = { chat: { completions: { create: async req => { seen.push([...req.messages]); return { choices: [{ message: script.shift() }] }; } } } };
+  const client = { chat: { completions: { create: async req => { seen.push([...req.messages]); return stream(script.shift()); } } } };
   const base = { callSid: 'dup', callerId: null, store: memoryStore(), menu, client, now: NOON };
   await takeTurn({ ...base, text: 'An order of fries' });
   const { call } = await takeTurn({ ...base, text: "That's everything" });
@@ -314,4 +325,33 @@ test('a name or number the caller never said is not saved', async () => {
   const split = await start(hear('five five five oh one nine nine', 'Chris\nsix seven eight'), { name: 'Chris', phone: '6785550199' });
   assert.equal(split.state.customer.phone, '6785550199');
   assert.equal((await start(hear("It's spelled C-H-R-I-S"), { name: 'Chris' })).state.customer.name, 'Chris');
+});
+
+test('missing choices are asked by the code, with only that item\'s real options', async () => {
+  const say = async (itemId, modifiers, h) => (await play([['add_item', { itemId, modifiers }]], h));
+  const chicken = await say('chicken-sandwich', [], hear('A chicken sandwich'));
+  assert.equal(chicken.state.cart.lines.length, 0);
+  const out = await runTool('add_item', { itemId: 'chicken-sandwich' }, newOrderState(), menu, opts(hear('A chicken sandwich')));
+  assert.equal(out.ask, 'Which side would you like with the chicken sandwich: fries, a side salad, or onion rings for $1.50 more?');
+  assert.doesNotMatch(out.ask, /temperature|cooked/);
+  const ask = async (itemId, modifiers, said) => (await runTool('add_item', { itemId, modifiers }, newOrderState(), menu, opts(hear(said)))).ask;
+  assert.equal(await ask('harbor-burger', [], 'A burger'), 'How would you like the burger cooked?');
+  assert.match(await ask('harbor-burger', [{ groupId: 'temp', optionIds: ['medium'] }], 'A burger, medium'), /^Which side would you like with the burger/);
+  assert.match(await ask('soda', [], 'A soda'), /cola, diet cola, lemon-lime, or sweet tea\?$/);
+  assert.match(await ask('wings', [], 'Some wings'), /^Which sauce would you like for the wings: buffalo/);
+});
+
+test('a missing side takes one request, and "and a coke" is not rushed to the name', async () => {
+  const { takeTurn } = require('../phone/call');
+  const call = (name, args) => ({ content: null, tool_calls: [{ id: name, function: { name, arguments: JSON.stringify(args) } }] });
+  const multi = (...m) => ({ content: null, tool_calls: m.flatMap(x => x.tool_calls) });
+  const cola = call('add_item', { itemId: 'soda', modifiers: [{ groupId: 'flavor', optionIds: ['cola'] }] });
+  const script = [call('add_item', { itemId: 'chicken-sandwich' }), multi(cola, call('checkout', {})), call('checkout', {})];
+  let n = 0;
+  const client = { chat: { completions: { create: async () => { n++; return stream(script.shift()); } } } };
+  const base = { callSid: 'c', callerId: null, store: memoryStore(), menu, client, now: NOON };
+  assert.match((await takeTurn({ ...base, text: 'A chicken sandwich' })).reply, /^Which side/);
+  assert.equal(n, 1);
+  assert.equal((await takeTurn({ ...base, text: 'And a coke' })).reply, 'Got it. Anything else?');
+  assert.match((await takeTurn({ ...base, text: "That's everything" })).reply, /What name/);
 });

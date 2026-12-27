@@ -31,10 +31,21 @@ function sayLine(line) {
   return text;
 }
 
+// Asks for one required choice, with only the options that are really on the menu.
+function askChoice(item, group) {
+  const name = (NAMES[item.itemId] || [item.name])[0];
+  if (group.groupId === 'temp') return `How would you like ${name} cooked?`;
+  const options = group.options.map(o => o.name.toLowerCase().replace(/^side salad$/, 'a side salad') + (o.priceDelta > 0 ? ` for $${(o.priceDelta / 100).toFixed(2)} more` : ''));
+  const choices = `${options.slice(0, -1).join(', ')}, or ${options.at(-1)}`;
+  if (group.groupId === 'side') return `Which side would you like with ${name}: ${choices}?`;
+  if (group.groupId === 'flavor') return `What kind of soda would you like: ${choices}?`;
+  return `Which ${group.name.toLowerCase()} would you like for ${name}: ${choices}?`;
+}
+
 const readBack = state =>
   `I have ${list(state.cart.lines.map(sayLine))}. With tax that comes to $${(totals(state.cart, profile.taxRate).total / 100).toFixed(2)}. Is that right?`;
 
 const placed = (name, ready) =>
   `You're all set, ${name}. It'll be ready ${ready.open ? 'in ' : ''}${ready.say}. Thanks for calling Harbor Street Tavern!`;
 
-module.exports = { readBack, placed, sayLine };
+module.exports = { readBack, placed, sayLine, askChoice };

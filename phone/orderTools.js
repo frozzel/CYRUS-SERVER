@@ -4,7 +4,7 @@
 const shared = require('../services/orderTools');
 const { summarize } = require('../services/cart');
 const { pickup } = require('./hours');
-const { readBack } = require('./speech');
+const { readBack, askChoice } = require('./speech');
 
 const ITEM_TOOLS = ['add_item', 'update_item', 'remove_item'];
 const fn = (name, description, properties, required = []) => ({
@@ -62,7 +62,27 @@ function problemWith(line, before, state, menu, { heard }) {
     : `Not saved: the caller did not ask for "${guess.name}". Leave it off.`;
 }
 
+// The first required choice the caller hasn't made yet for this item, if any.
+function missingChoice(item, args, heard) {
+  const picked = new Map((args.modifiers || []).map(m => [m.groupId, m.optionIds || []]));
+  return (item.modifierGroups || []).filter(g => g.required).find(g => {
+    const options = g.options.filter(o => (picked.get(g.groupId) || []).includes(o.optionId));
+    return !options.length || (heard && options.some(o => !cameUp({ name: o.name, id: o.optionId }, heard)));
+  });
+}
+
 function changeItems(name, args, state, menu, opts) {
+  const item = name === 'add_item' && menu.find(m => m.itemId === args.itemId && m.available !== false);
+  if (item && (!opts.heard || cameUp({ name: item.name, id: item.itemId }, opts.heard))) {
+    const group = missingChoice(item, args, opts.heard);
+    if (group) {
+      // Same item already rung in and not mentioned just now: a repeat, not a new one to ask about.
+      const have = state.cart.lines.find(l => l.itemId === item.itemId);
+      if (have && opts.heard && !cameUp({ name: item.name, id: item.itemId }, { latest: opts.heard.latest, callerSaid: '', lastArwin: '' })) return fail(state, `Not added: line ${have.lineId} is already that item. Leave the order as it is.`);
+      const ask = askChoice(item, group);
+      return { state, result: { ok: false, error: `Not added yet: the caller still has to choose the ${group.name.toLowerCase()}. They are being asked: "${ask}" Add it once they answer.` }, ask };
+    }
+  }
   const out = shared.runTool(name, args, state, menu, { taxRate: opts.taxRate });
   if (!out.result.ok) return out;
   if (name !== 'remove_item') {

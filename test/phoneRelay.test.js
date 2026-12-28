@@ -222,7 +222,7 @@ test('talking resets the silence count', async () => {
 });
 
 test('a call stops politely at the time limit and its minutes are counted once', async () => {
-  const s = session(fakeClient(() => ({ content: 'Hi.' })), { callMinutes: 0.0005, letterMs: 0 });
+  const s = session(fakeClient(() => ({ content: 'Hi.' })), { callMinutes: 0.0005, letterMs: 0, pauseMs: 5 });
   await s.start();
   await pause(60);
   assert.equal(s.spoken().at(-1), LINES.timeUp);
@@ -230,6 +230,49 @@ test('a call stops politely at the time limit and its minutes are counted once',
   await s.close();
   await s.close();
   assert.deepEqual([...s.store.usage.values()], [1]);
+});
+
+test('near the limit she gives a heads-up before her next answer, once', async () => {
+  const s = session(fakeClient(() => ({ content: 'We close at ten.' })), { callMinutes: 0.002, letterMs: 0 });
+  await s.start();
+  await pause(90);
+  s.say('Hours?');
+  await s.idle();
+  s.say('Again?');
+  await s.idle();
+  assert.deepEqual(s.spoken(), [profile.greeting, LINES.almostUp, 'We close at ten.', 'We close at ten.']);
+  s.message({ type: 'interrupt', utteranceUntilInterrupt: `${LINES.almostUp} We close` });
+  await s.idle();
+  assert.equal((await s.store.getCall('CA1')).history.at(-1).content, 'We close...');
+  s.close();
+});
+
+test('at the limit she finishes her answer, waits for a reply to a question, then says the order is not in', async () => {
+  let n = 0;
+  const client = fakeClient(() => (++n === 1 ? add('key-lime-pie') : { message: { content: n === 2 ? 'Got the pie. Anything else?' : 'We close at ten.' }, wait: n === 2 ? 60 : 0 }));
+  const s = session(client, { callMinutes: 0.0005, letterMs: 0, pauseMs: 200 });
+  await s.start();
+  s.say('A key lime pie');
+  await pause(120); // the limit passed while she was working
+  assert.equal(s.spoken().at(-1), 'Anything else?');
+  assert.ok(!s.sent.some(m => m.type === 'end'));
+  s.say('When do you close?');
+  await s.idle();
+  await pause(10);
+  assert.deepEqual(s.spoken().slice(-2), ['We close at ten.', LINES.timeUpUnplaced]);
+  assert.equal(s.sent.at(-1).type, 'end');
+  s.close();
+});
+
+test('nobody can talk past the grace period', async () => {
+  const s = session(fakeClient(() => ({ content: 'Anything else?' })), { callMinutes: 0.0005, letterMs: 0, pauseMs: 5000, graceMs: 80 });
+  await s.start();
+  const chatter = setInterval(() => s.say('Hmm'), 15);
+  await pause(200);
+  clearInterval(chatter);
+  assert.equal(s.spoken().at(-1), LINES.timeUp);
+  assert.equal(s.sent.at(-1).type, 'end');
+  s.close();
 });
 
 test('limits: paused, monthly minutes, calls per caller, and your own number', async () => {

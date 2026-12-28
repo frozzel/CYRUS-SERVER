@@ -24,6 +24,7 @@ const JOB = {
 const NEW_JOB = object(JOB, ['company', 'role']);
 const JOB_CHANGE = object(JOB);
 const NOTE = object({ summary: text, noteId: text }, ['summary', 'noteId']);
+const FACT = object({ find: text, replace: text }, ['find', 'replace']);
 const FOLLOW_UP = object({
   action: { type: 'string', enum: ['set', 'done'] }, opportunityId: text, contactId: text, what: text, inWorkingDays: { type: 'integer' }
 }, ['action']);
@@ -98,6 +99,8 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
     const { result, followUp, calendar } = await services.saveFollowUp({ ...validate(FOLLOW_UP, req.body || {}), createdBy: BY });
     return { result, calendar, dueAt: followUp?.dueAt };
   }));
+  api.get('/profile', answer('profile', () => services.getProfile()));
+  api.post('/profile', answer('change profile', (req) => services.updateProfile({ edits: [validate(FACT, req.body || {})] })));
   api.get('/unemployment', answer('unemployment week', (req) => services.getUiWeek(typeof req.query.date === 'string' ? { date: req.query.date } : {})));
   api.use((err, req, res, next) => { // a body that is too large or broken never reaches a route
     if (res.headersSent) return next(err);

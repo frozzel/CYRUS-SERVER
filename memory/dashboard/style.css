@@ -77,6 +77,17 @@ td:nth-child(3), td:nth-child(4) { white-space: nowrap; }
 .tag { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; font-size: .875rem; }
 .tag::before { content: ""; width: .6rem; height: .6rem; border-radius: 2px; background: var(--tone); }
 
+/* Profile: long text in every cell, so columns share the width */
+.rows > li.fact { grid-template-columns: 1fr auto; }
+.card.fact { grid-template-columns: 1fr auto; align-items: baseline; gap: 1rem; }
+.fact p, .grid td { overflow-wrap: anywhere; }
+.grid td { white-space: normal; min-width: 7rem; }
+.grid td:last-child { min-width: 0; }
+.grid td:nth-last-child(2) { width: 50%; }
+button.edit { color: var(--accent); white-space: nowrap; overflow-wrap: normal; }
+section > h2[tabindex] { scroll-margin-top: 5rem; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* Side sheet */
 dialog { width: min(46rem, 100%); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(8 16 20 / .5); }
@@ -114,4 +125,7 @@ summary { cursor: pointer; font-weight: 600; }
   td:empty { display: none; }
   td[data-label]:not(:empty)::before { content: attr(data-label) " "; color: var(--soft); }
   .rows button { justify-self: start; }
+  .grid td, .grid td:nth-last-child(2) { width: auto; }
+  .grid td[data-label]:not(:empty)::before { display: block; font-size: .8125rem; }
+  section > h2[tabindex] { scroll-margin-top: 8rem; }
 }

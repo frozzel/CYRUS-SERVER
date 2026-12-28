@@ -1,6 +1,8 @@
 // The dashboard page. It shows what the server sends and holds no rules of its
 // own. Everything is added as text, never as HTML: much of it was written by
 // other people.
+import { readProfile, writeLine, replaceLine, addLine } from './profile-text.js';
+
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
 const toast = document.getElementById('toast');
@@ -192,6 +194,75 @@ function people() {
   ];
 }
 
+/* ---- Profile ---- */
+// Shows **bold** and links, added as text like everything else.
+function rich(words) {
+  const parts = [];
+  let from = 0;
+  for (const m of words.matchAll(/\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s)|]*[^\s)|.,;:]/g)) {
+    parts.push(words.slice(from, m.index), m[1] ? h('strong', {}, m[1]) : link(m[3] || m[0], m[2] || m[0].replace(/^https?:\/\/(www\.)?/, '').replace(/^(drive\.google\.com)\/.+/, '$1')));
+    from = m.index + m[0].length;
+  }
+  return [...parts, words.slice(from)];
+}
+
+async function profile() {
+  const saved = await api('/profile');
+  const [start, ...sections] = readProfile(saved.profile);
+  const edit = (item, labels, title) => h('button', { type: 'button', cls: 'link edit', 'aria-label': `Edit: ${(item.cells?.[1] || item.text).slice(0, 80)}`, onclick: () => showFact(saved.profile, item, labels, title) }, 'Edit');
+  const draw = (b, title) => {
+    if (b.kind === 'text') return h('div', { cls: 'card fact' }, h('p', {}, rich(b.text)), edit(b, ['Text'], title));
+    if (b.kind === 'list') return h('ul', { cls: 'rows' }, b.items.map((i) => h('li', { cls: 'fact' }, h('p', {}, rich(i.text)), edit(i, ['Fact'], title))));
+    return h('div', { cls: 'table grid' }, h('table', {},
+      h('thead', {}, h('tr', {}, b.head.map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col' }, h('span', { cls: 'hidden' }, 'Edit')))),
+      h('tbody', {}, b.rows.map((r) => h('tr', {}, r.cells.map((c, i) => h('td', { 'data-label': b.head[i] }, rich(c))), h('td', {}, edit(r, b.head, title)))))));
+  };
+  const drawn = sections.map((s) => {
+    const last = s.blocks.findLast((b) => b.kind !== 'text');
+    const blank = last && (last.kind === 'table' ? { cells: last.head.map(() => '') } : { mark: '- ', text: '' });
+    return h('section', {}, h('h2', { tabindex: '-1' }, s.title), s.blocks.map((b) => draw(b, s.title)),
+      last && h('div', {}, h('button', { type: 'button', 'aria-label': `Add to ${s.title}`, onclick: () => showFact(saved.profile, { ...blank, after: last.end }, last.head || ['Fact'], s.title) }, 'Add')));
+  });
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'Profile'),
+      h('p', { cls: 'soft' }, 'The facts Claude uses for every resume, cover letter, message and interview answer. '),
+      h('p', { cls: 'soft small' }, `Last changed ${dayTime(saved.updatedAt)}.`)),
+    h('nav', { cls: 'filters', 'aria-label': 'Sections' }, sections.map((s, i) => h('button', { type: 'button', onclick: () => { const title = drawn[i].querySelector('h2'); title.focus({ preventScroll: true }); title.scrollIntoView(); } }, s.title))),
+    start.blocks.map((b) => draw(b, 'Profile')),
+    drawn
+  ].flat();
+}
+
+// One fact: edits the line it came from, or adds a line after the last one.
+function showFact(text, item, labels, title) {
+  const adding = item.after !== undefined;
+  const now = item.cells || [item.text];
+  const inputs = labels.map((label, i) => h('textarea', { value: now[i] || '', maxlength: '5000', required: i === 0, rows: (now[i] || '').length > 200 ? '10' : '3', 'aria-label': label }));
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const save = h('button', { cls: 'main' }, adding ? 'Add' : 'Save');
+  openSheet(`${adding ? 'Add to' : 'Edit'} ${title}`,
+    h('p', { cls: 'soft' }, 'Claude reads this as fact. It does not change any resume or online profile by itself.'),
+    h('form', { cls: 'card', onsubmit: async (e) => {
+      e.preventDefault();
+      const values = inputs.map((input) => input.value);
+      if (!values[0].trim()) { problem.textContent = `${labels[0]} can't be empty.`; return; }
+      if (values.every((v, i) => v.trim() === (now[i] || '').trim())) { problem.textContent = 'Nothing has changed.'; return; }
+      const line = writeLine(item, values);
+      save.disabled = true;
+      try {
+        await api('/profile', adding ? addLine(text, item.after, line) : replaceLine(text, item.at, line));
+      } catch (err) {
+        problem.textContent = /^Not found/.test(err.message) ? 'The profile changed since you opened this page. Copy your text, reload the page and try again.'
+          : /^Found \d+ times/.test(err.message) ? 'That exact line is in the profile more than once, so it was not changed. Ask Claude to change it.' : err.message;
+        save.disabled = false;
+        return;
+      }
+      sheet.close();
+      const place = window.scrollY;
+      try { await show(); window.scrollTo(0, place); say('Saved. Ask Claude to check your resumes and online profiles against it.'); } catch { say('Saved, but the page could not be refreshed. Reload it.'); }
+    } }, inputs.map((input, i) => h('label', {}, labels[i], input)), problem, h('div', { cls: 'actions' }, save)));
+}
+
 /* ---- Unemployment ---- */
 const UI_FIELDS = [['date', 'Date of contact'], ['activity', 'Activity'], ['method', 'Method'], ['employer', 'Employer'], ['street', 'Street'], ['suite', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'Zip'], ['phone', 'Phone'], ['website', 'Website'],
   ['foundThrough', 'Found through'], ['foundDetails', 'Details'], ['contactType', 'Type of contact'], ['jobDetails', 'Job details'], ['jobOffered', 'Job offered']];
@@ -324,7 +395,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = { today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], unemployment: ['Unemployment', unemployment] };
+const PAGES = { today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], profile: ['Profile', profile], unemployment: ['Unemployment', unemployment] };
 let page = 'today';
 
 async function show() {

@@ -39,7 +39,7 @@ flowchart TB
 | Suggest people to meet, draft notes | `job-networking` | Schedule or chat | `get_network`, `find_contact`, `save_contact` |
 | Keep GitHub, LinkedIn and Indeed in line with the facts | `job-profiles` | Chat | `get_profile`, `update_profile` |
 | Weekly work search report | `job-search` | Chat | `get_ui_week`, `save_ui_filing` |
-| See everything on one screen, change a status, add a job | None | Browser | The same services, through `api/` |
+| See everything on one screen, change a status, add a job, correct a profile fact | None | Browser | The same services, through `api/` |
 | Follow-ups and reminders | All of them | Every function above | `save_follow_up` |
 
 The skills are saved in Claude, not in this repository.

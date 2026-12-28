@@ -23,7 +23,7 @@ async function withDashboard(services, run) {
 }
 
 test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
-  for (const path of ['/api/overview', '/api/jobs/x', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/unemployment']) assert.equal((await call(path)).status, 401);
   assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
   const page = await call('/');
   assert.equal(page.status, 200);
@@ -85,4 +85,32 @@ test('dashboard: a PDF goes in whole and comes back as a PDF, only when signed i
     assert.deepEqual(Buffer.from(await back.arrayBuffer()), pdf);
   });
   assert.deepEqual(seen, [{ opportunityId: 'toast', kind: 'resume', name: 'My resume.pdf', data: pdf }]);
+});
+
+test('dashboard: a profile edit changes one line and leaves the rest alone', async () => {
+  const { applyEdits } = require('../memory/services/profile');
+  const { readProfile, writeLine, replaceLine, addLine } = await import('../memory/dashboard/profile-text.js');
+  let text = '# Facts\nIntro.\n\n## Contact\n- Phone: 1\n- Phone: 1 (home)\n\n## Work\n| Dates | Title |\n| --- | --- |\n| 2020 | A \\| B |\n| 2021 | C |\n\nA note.\n\n## Never say\n- Last line';
+  await withDashboard({
+    getProfile: async () => ({ profile: text }),
+    updateProfile: async ({ edits }) => { text = applyEdits(text, edits); return { saved: true }; }
+  }, async ({ call, signIn }) => {
+    const cookie = (await signIn()).split(';')[0];
+    const send = (body, headers) => call('/api/profile', { body, headers: { cookie, ...headers } });
+    const [, contact, work, never] = readProfile(text);
+    assert.deepEqual(work.blocks.map((b) => b.kind), ['table', 'text']);
+    assert.deepEqual(work.blocks[0].rows[0].cells, ['2020', 'A | B']);
+
+    const phone = contact.blocks[0].items[0];
+    const stale = replaceLine(text, phone.at, writeLine(phone, ['Phone:\n2']));
+    assert.equal((await send(stale, { 'X-Dashboard': '' })).status, 403);
+    assert.equal((await send({ find: 'x' })).status, 400);
+    assert.equal((await send(stale)).status, 200);
+    assert.match((await (await send(stale)).json()).error, /^Not found/); // already changed
+    const row = work.blocks[0].rows[0];
+    assert.equal((await send(replaceLine(text, row.at, writeLine(row, ['2020', 'A | D'])))).status, 200);
+    const last = never.blocks[0];
+    assert.equal((await send(addLine(text, last.end, '- Added'))).status, 200);
+  });
+  assert.equal(text, '# Facts\nIntro.\n\n## Contact\n- Phone: 2\n- Phone: 1 (home)\n\n## Work\n| Dates | Title |\n| --- | --- |\n| 2020 | A \\| D |\n| 2021 | C |\n\nA note.\n\n## Never say\n- Last line\n- Added');
 });

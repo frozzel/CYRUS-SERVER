@@ -12,6 +12,13 @@ function mongoStore() {
     getOrder: callSid => PhoneOrder.findOne({ callSid }).lean(),
     updateOrder: (callSid, set) => PhoneOrder.updateOne({ callSid }, { $set: set }),
     recentOrders: () => PhoneOrder.find().sort({ createdAt: -1 }).limit(25).lean(),
+    // For the calls page: the newest calls, each with its order if it has one.
+    async recentCalls() {
+      const calls = await PhoneCall.find({ state: { $exists: true } }).sort({ createdAt: -1 }).limit(50).lean();
+      const orders = await PhoneOrder.find({ callSid: { $in: calls.map(c => c.callSid) } }).lean();
+      const byCall = new Map(orders.map(o => [o.callSid, o]));
+      return calls.map(call => ({ call, order: byCall.get(call.callSid) || null }));
+    },
     // The call was answered. Kept with the call record, so it counts toward the daily limit.
     noteCall: (callSid, { callerId, voice }) => PhoneCall.updateOne({ callSid }, { $set: { callerId, voice } }, { upsert: true, setDefaultsOnInsert: true }),
     callsToday: (callerId, now) => PhoneCall.countDocuments({ callerId, createdAt: { $gte: dayAgo(now) } }),
@@ -35,6 +42,7 @@ function memoryStore() {
     getOrder: async id => structuredClone(orders.get(id)) || null,
     updateOrder: async (id, set) => { orders.set(id, { ...orders.get(id), ...structuredClone(set) }); },
     recentOrders: async () => [...orders.values()].reverse(),
+    recentCalls: async () => [...calls.values()].filter(c => c.history).reverse().map(call => structuredClone({ call, order: orders.get(call.callSid) || null })),
     noteCall: async (callSid, { callerId, voice }) => { calls.set(callSid, { ...calls.get(callSid), callSid, callerId, voice }); answered.push({ callerId, at: new Date() }); },
     callsToday: async (callerId, now) => answered.filter(a => a.callerId === callerId && a.at >= dayAgo(now)).length,
     callsEver: async callerId => answered.filter(a => a.callerId === callerId).length,

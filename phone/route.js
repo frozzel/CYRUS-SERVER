@@ -130,4 +130,4 @@ function createRouter({ store = mongoStore(), client, menu, now, token } = {}) {
   return router;
 }
 
-module.exports = { createRouter };
+module.exports = { createRouter, view };

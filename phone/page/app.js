@@ -93,14 +93,16 @@ function signIn(message = '') {
       button.disabled = true;
       try { await api('/sign-in', { password: field.value }); await refresh(); } catch (err) { error.textContent = err.message; button.disabled = false; field.select(); }
     }
-  }, h('h2', {}, 'Harbor Street Tavern phone calls'), h('label', {}, 'Password', field), error, button)));
+  }, logo(), h('h2', {}, 'Phone calls'), h('label', {}, 'Password', field), error, button)));
   field.focus();
 }
+
+const logo = () => h('img', { cls: 'logo', src: 'logo.png', alt: 'Harbor Street Tavern', width: 480, height: 99 });
 
 function bar() {
   const toggle = (words, on, run) => h('button', { type: 'button', 'aria-pressed': String(on), 'data-key': words, onclick: run }, words);
   return h('header', { cls: 'bar' },
-    h('h1', {}, 'Harbor Street Tavern phone calls'),
+    h('h1', {}, logo(), h('span', {}, 'Phone calls')),
     problem && h('span', { cls: 'bad small', role: 'status' }, problem),
     h('div', { cls: 'tools' },
       toggle('Show what Arwin did', showSteps, () => { showSteps = !showSteps; keep('phone-steps', showSteps ? '1' : '0'); draw(); }),

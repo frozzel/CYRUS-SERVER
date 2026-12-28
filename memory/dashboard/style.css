@@ -85,8 +85,43 @@ td:nth-child(3), td:nth-child(4) { white-space: nowrap; }
 .grid td:last-child { min-width: 0; }
 .grid td:nth-last-child(2) { width: 50%; }
 button.edit { color: var(--accent); white-space: nowrap; overflow-wrap: normal; }
-section > h2[tabindex] { scroll-margin-top: 5rem; }
-.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+section > h2[tabindex] { scroll-margin-top: calc(var(--bar) + 1.5rem); }
+/* The menu sits at the left edge of the window. --shift is how far the page moves over when the margin is too small for it. */
+:root {
+  --menu: 2.75rem;
+  --margin: calc(max(0px, (100vw - 1180px) / 2) + clamp(1rem, 4vw, 2.5rem));
+  --shift: max(0px, .75rem + var(--menu) + 2.5rem - var(--margin));
+}
+@media (min-width: 1200px) { :root { --menu: 14.5rem; } } /* room for the names */
+.guide { display: grid; grid-template-columns: var(--shift) minmax(0, 1fr); }
+.beside { margin-left: var(--shift); }
+.sections { display: grid; gap: 2.25rem; min-width: 0; }
+.sections > section:last-child { min-height: calc(100dvh - var(--bar) - 5rem); align-content: start; } /* so the last one can reach the top too */
+.jump { position: sticky; top: calc(var(--bar) + 1.5rem); z-index: 1; align-self: start; display: grid; }
+.jump button { position: relative; display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: 0; border: 0; border-left: 3px solid var(--line); border-radius: 0; background: none; color: var(--soft); }
+.jump button:hover { color: var(--ink); }
+.jump button[aria-current] { color: var(--accent); border-color: var(--accent); }
+.jump svg { flex: none; width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.jump .letter { font-weight: 600; }
+@media (min-width: 761px) { .jump { margin-left: calc(.75rem - var(--margin)); width: var(--menu); } }
+@media (min-width: 1200px) {
+  .jump button { justify-content: start; gap: .65rem; padding: .3rem .75rem; font-size: .9375rem; text-align: left; }
+  .jump button[aria-current] .name { color: var(--ink); font-weight: 600; }
+}
+@media (min-width: 761px) and (max-width: 1199.98px) { /* the name shows on hover, and with the keyboard */
+  .jump .name { position: absolute; left: calc(100% + .4rem); padding: .3rem .6rem; border-radius: 6px; background: var(--ink); color: var(--bg); font-size: .875rem; white-space: nowrap; pointer-events: none; opacity: 0; }
+  .jump button:hover .name, .jump button:focus-visible .name { opacity: 1; }
+}
+@media (max-width: 760.98px) { /* no hover here: the current section shows its name */
+  .beside { margin-left: 0; }
+  .guide { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .jump { top: var(--bar); display: flex; overflow-x: auto; margin-inline: calc(-1 * clamp(1rem, 4vw, 2.5rem)); padding-inline: .5rem; background: var(--bg); border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .jump button { flex: none; min-width: 44px; padding-inline: .5rem; border-left: 0; border-bottom: 3px solid transparent; }
+  .jump button:focus-visible { outline-offset: -3px; }
+  .jump button:not([aria-current]) .name { display: none; }
+  .jump .name { color: var(--ink); font-weight: 600; white-space: nowrap; }
+  section > h2[tabindex] { scroll-margin-top: calc(var(--bar) + 4rem); }
+}
 
 /* Side sheet */
 dialog { width: min(46rem, 100%); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
@@ -127,5 +162,4 @@ summary { cursor: pointer; font-weight: 600; }
   .rows button { justify-self: start; }
   .grid td, .grid td:nth-last-child(2) { width: auto; }
   .grid td[data-label]:not(:empty)::before { display: block; font-size: .8125rem; }
-  section > h2[tabindex] { scroll-margin-top: 8rem; }
 }

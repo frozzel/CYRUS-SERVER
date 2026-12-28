@@ -224,13 +224,52 @@ async function profile() {
       last && h('div', {}, h('button', { type: 'button', 'aria-label': `Add to ${s.title}`, onclick: () => showFact(saved.profile, { ...blank, after: last.end }, last.head || ['Fact'], s.title) }, 'Add')));
   });
   return [
-    h('div', { cls: 'lead' }, h('h1', {}, 'Profile'),
+    h('div', { cls: 'lead beside' }, h('h1', {}, 'Profile'),
       h('p', { cls: 'soft' }, 'The facts Claude uses for every resume, cover letter, message and interview answer. '),
       h('p', { cls: 'soft small' }, `Last changed ${dayTime(saved.updatedAt)}.`)),
-    h('nav', { cls: 'filters', 'aria-label': 'Sections' }, sections.map((s, i) => h('button', { type: 'button', onclick: () => { const title = drawn[i].querySelector('h2'); title.focus({ preventScroll: true }); title.scrollIntoView(); } }, s.title))),
-    start.blocks.map((b) => draw(b, 'Profile')),
-    drawn
-  ].flat();
+    h('div', { cls: 'guide' }, sectionMenu(sections.map((s) => s.title), drawn), h('div', { cls: 'sections' }, start.blocks.map((b) => draw(b, 'Profile')), drawn))
+  ];
+}
+
+// One icon for each section, found by a word in its title. A section without one gets its first letter.
+const RING = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z';
+const ICONS = [
+  [/contact/i, 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.5-6 8-6s8 2 8 6'],
+  [/goal/i, `${RING}M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z`],
+  [/work/i, 'M4 8h16v11H4ZM9 8V5h6v3M4 13h16'],
+  [/number/i, 'M9 4 7 20M17 4l-2 16M4 9h16M4 15h16'],
+  [/education|certif/i, 'M2 9l10-5 10 5-10 5ZM6 11.5V17c3 2.5 9 2.5 12 0v-5.5M22 9v6'],
+  [/skill/i, 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16'],
+  [/project/i, 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z'],
+  [/never/i, `${RING}M5.6 5.6l12.8 12.8`],
+  [/resume/i, 'M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6'],
+  [/online/i, `${RING}M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18`]
+];
+function iconFor(title) {
+  const shape = ICONS.find(([word]) => word.test(title))?.[1];
+  if (!shape) return h('span', { cls: 'letter', 'aria-hidden': 'true' }, title.slice(0, 1).toUpperCase());
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  svg.firstChild.setAttribute('d', shape);
+  return svg;
+}
+
+// Stays on screen (beside the sections, or above them when it's narrow) and marks the one being read.
+function sectionMenu(titles, drawn) {
+  const buttons = titles.map((title, i) => h('button', { type: 'button', 'aria-label': title, onclick: () => { const heading = drawn[i].querySelector('h2'); heading.focus({ preventScroll: true }); heading.scrollIntoView(); } }, iconFor(title), h('span', { cls: 'name' }, title)));
+  const menu = h('nav', { cls: 'jump', 'aria-label': 'Sections' }, buttons);
+  let marked = -1;
+  onScroll = () => {
+    const line = parseFloat(getComputedStyle(drawn[0].querySelector('h2')).scrollMarginTop) + 8;
+    const now = Math.max(0, drawn.findLastIndex((s) => s.getBoundingClientRect().top <= line));
+    if (now === marked) return;
+    marked = now;
+    buttons.forEach((b, i) => { if (i === now) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    menu.scrollTo({ left: buttons[now].offsetLeft - (menu.clientWidth - buttons[now].offsetWidth) / 2 });
+  };
+  return menu;
 }
 
 // One fact: edits the line it came from, or adds a line after the last one.
@@ -397,8 +436,10 @@ async function showForm(job, start = {}) {
 /* ---- Frame ---- */
 const PAGES = { today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], profile: ['Profile', profile], unemployment: ['Unemployment', unemployment] };
 let page = 'today';
+let onScroll = null; // set by a page that follows the scrolling
 
 async function show() {
+  onScroll = null;
   const content = await PAGES[page][1]();
   document.title = `${PAGES[page][0]} · Job search`;
   app.replaceChildren(
@@ -406,6 +447,13 @@ async function show() {
       h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-current': id === page && 'page' }, label))),
       h('div', { cls: 'tools' }, h('button', { type: 'button', onclick: () => showForm() }, 'Add job'), h('button', { type: 'button', onclick: signOut }, 'Sign out'))),
     h('main', {}, content.filter(Boolean)));
+  measure();
+}
+
+// The top bar wraps on a phone, so what sticks below it needs its real height.
+function measure() {
+  document.documentElement.style.setProperty('--bar', `${app.querySelector('.bar')?.offsetHeight || 0}px`);
+  onScroll?.();
 }
 
 async function load() {
@@ -454,6 +502,8 @@ sheet.addEventListener('close', () => {
   if (location.hash.startsWith('#job/')) history.replaceState(null, '', `#${page}`);
 });
 window.addEventListener('hashchange', route);
+window.addEventListener('scroll', () => onScroll?.(), { passive: true });
+window.addEventListener('resize', measure);
 // Coming back to the tab later: get the latest, unless something is being typed.
 let seen = Date.now();
 document.addEventListener('visibilitychange', () => {

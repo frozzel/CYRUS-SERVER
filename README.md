@@ -1,12 +1,12 @@
 # Arwin: AI Voice Assistant Server
 
-The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-6 Luna grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code, and a separate **restaurant ordering demo** where Arwin takes takeout orders for a made-up tavern and sends confirmed orders into a **Square POS sandbox**.
+The backend for **Arwin**, the talking 3D AI assistant live at [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com). Visitors talk to Arwin by voice or text. The server transcribes them, answers with GPT-6 Luna grounded in Cyrus Group's own knowledge base (retrieval-augmented generation), speaks the reply with lip-sync data for the avatar, remembers the conversation, captures lead details as they come up, and pushes qualified leads into HubSpot. It also runs an **MCP server**, so other AI agents can use HubSpot through the same code, and a separate **restaurant ordering demo** where Arwin takes takeout orders for a made-up tavern, on the web and over a **real phone line (Twilio)**, and sends confirmed orders into a **Square POS sandbox**.
 
 **Try it:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) (Cyrus Group assistant) · [cyrusgroupinnovations.com/demo](https://cyrusgroupinnovations.com/demo) (restaurant ordering demo)
 
 https://github.com/user-attachments/assets/96ac6a56-6f0e-428d-80c0-6e03ef80d4a2
 
-![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--6_Luna_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![RAG](https://img.shields.io/badge/RAG-Embeddings_+_Vector_Search-412991?style=flat-square&logo=openai&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square) ![Square](https://img.shields.io/badge/Square_POS_(sandbox)-3E4348?style=flat-square&logo=square&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white) ![OpenAI](https://img.shields.io/badge/GPT--6_Luna_+_Transcribe-412991?style=flat-square&logo=openai&logoColor=white) ![Azure](https://img.shields.io/badge/Azure_Speech-0078D4?style=flat-square&logo=microsoftazure&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white) ![RAG](https://img.shields.io/badge/RAG-Embeddings_+_Vector_Search-412991?style=flat-square&logo=openai&logoColor=white) ![HubSpot](https://img.shields.io/badge/HubSpot-FF7A59?style=flat-square&logo=hubspot&logoColor=white) ![MCP](https://img.shields.io/badge/MCP_Server-111111?style=flat-square) ![Square](https://img.shields.io/badge/Square_POS_(sandbox)-3E4348?style=flat-square&logo=square&logoColor=white) ![Twilio](https://img.shields.io/badge/Twilio_ConversationRelay-F22F46?style=flat-square&logo=twilio&logoColor=white)
 
 ## How it works
 
@@ -56,7 +56,7 @@ A second agent, kept fully separate from the production assistant (its own route
 
 ## Square POS integration (sandbox)
 
-Confirmed demo orders don't stop at a ticket on screen: they land in a **Square POS sandbox** as real Square orders, priced by Square and paid with a Square test card. It's built in small, separately testable layers so the same code can serve a future phone-ordering channel.
+Confirmed demo orders don't stop at a ticket on screen: they land in a **Square POS sandbox** as real Square orders, priced by Square and paid with a Square test card. It's built in small, separately testable layers so the same code also serves the [phone line](#phone-line-apiphone).
 
 ```mermaid
 flowchart LR
@@ -77,6 +77,41 @@ flowchart LR
 - **Never breaks the conversation.** If Square is down or rejects a call, the order is still saved and confirmed to the guest, and the error is recorded on the order.
 - **Live API console.** The demo page shows a see-through console under the ticket listing each Square call (method, path, status, timing, short summary). It never includes the access token or the guest's phone or email.
 - **Safety.** Sandbox only: the pay route accepts only Square's sandbox test tokens (`cnon:`). Every write uses an idempotency key, the API version is pinned (`SQUARE_VERSION`), and the admin/test routes (`/api/square/*`) are mounted only when `SQUARE_ROUTES_ENABLED=true` and require an `x-admin-key` header. A Postman collection (`postman/Square-Sandbox.postman_collection.json`) walks through every stage.
+
+## Phone line (`/api/phone`)
+
+Arwin also answers a real phone number as the host at Harbor Street Tavern. She takes the takeout order out loud, reads it back with the total, and sends it to the same Square sandbox as the web demo. It has been tested with real calls. It's still a demo: the restaurant is made up and nothing is cooked or charged.
+
+The code is in [`phone/`](phone) and has its own prompt, tools and MongoDB collections. It reuses the web demo's menu, cart rules and Square code, so both sell the same items at the same prices.
+
+```mermaid
+flowchart LR
+    C["Caller"] <--> TW["Twilio ConversationRelay<br/>speech to text, text to speech"]
+    TW -- "signed webhook" --> IN["/api/phone/incoming<br/>call limits"]
+    TW <-- "signed WebSocket<br/>text only" --> S["Call session<br/>interruptions, silence, time limit"]
+    S <--> AG["GPT-6 Luna<br/>streamed, tool calls"]
+    AG <--> CART["Shared menu + cart rules<br/>integer cents"]
+    AG -- "caller said yes" --> DB[("MongoDB<br/>phone order")]
+    DB --> SQ["Square sandbox<br/>pickup order + test payment"]
+```
+
+- **Built for listening.** Replies are streamed and spoken sentence by sentence. If a caller talks over Arwin, she stops, and only the words they heard stay in the conversation. If they pause and then keep going, both parts are treated as one request.
+- **Code says the important lines.** Questions about a missing side or temperature, the read-back, the total and the pickup time are written by code, not the model.
+- **Only what the caller asked for.** Items, options, names and phone numbers are saved only if they came up on the call. Exact duplicates are refused.
+- **No order without a yes.** The exact order has to be read back first. It's saved before it goes to Square, and trying again can't create a second one. If Square refuses it, the caller is told it didn't go through.
+- **Knows when to get a person.** For catering, reservations, complaints or a caller who asks for someone, Arwin takes a message for a manager. Allergy answers come only from the menu, and she says she's an AI if asked.
+- **Spending limits.** Each call, each caller and each month has a limit, and one setting pauses the line. Defaults: 5 minutes a call, 3 calls a day per caller, 150 minutes a month.
+- **Private by default.** Twilio's requests must carry a valid signature. Calls and orders are deleted after 7 days, and transcripts are shown only on a password-protected page (`/phone`).
+
+**Try it without a phone** (needs only `OPENAI_API_KEY`; nothing goes to Twilio or Square):
+
+```bash
+node phone/try.js        # type a call in the terminal
+node phone/scripts.js    # 21 scripted calls against the real model
+node phone/fakeCall.js   # calls over a real WebSocket, with a pretend Twilio
+```
+
+**Settings.** The line is off unless `PHONE_ENABLED=true`, and it needs `TWILIO_AUTH_TOKEN`. In Twilio, point the number's incoming-call webhook (POST) at `https://<your server>/api/phone/incoming`. Optional: `PHONE_VOICE` (`aoede`, `rachel` or `joanna`), `PHONE_PUBLIC_HOST`, `PHONE_CALL_MINUTES`, `PHONE_CALLS_PER_DAY`, `PHONE_MONTH_MINUTES`, `PHONE_OWN_NUMBERS` (no daily limit) and `PHONE_PAUSED`.
 
 ## Job search memory (`/memory/mcp`)
 
@@ -111,6 +146,9 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | GET | `/api/demo/order/:conversationsId` | Current order for a demo conversation |
 | GET | `/api/demo/orders` | Confirmed demo orders (kitchen view), with the Square order ID |
 | POST | `/api/demo/price` | Live Square price check for the current cart: `{ posQuote, cartTotal }` |
+| POST | `/api/phone/incoming` · `/api/phone/ended` | Twilio's call webhooks (signature required) |
+| WebSocket | `/api/phone/relay` | Live call text to and from Twilio ConversationRelay (signature required) |
+| GET/POST | `/api/phone/health` · `/simulate` · `/orders` · `/calls/:callSid` | Phone line checks and test calls; needs `x-admin-key` |
 | GET/POST/PUT | `/api/square/*` | Local admin/test routes for the Square sandbox (health, locations, catalog sync, orders, pay, pickup status, call trace). Off unless `SQUARE_ROUTES_ENABLED=true`; needs `x-admin-key` |
 
 ## Run it locally
@@ -127,6 +165,8 @@ Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_U
 
 Square (optional): `POS_PROVIDER=square`, `SQUARE_ACCESS_TOKEN`, `SQUARE_ENVIRONMENT=sandbox`, `SQUARE_LOCATION_ID`, `POS_AUTOPAY_SANDBOX`, `DEMO_SHOW_POS_CALLS`, `DEMO_SQUARE_LIVE_PRICING`. Local testing only: `SQUARE_ROUTES_ENABLED`, `ADMIN_API_KEY`.
 
+Phone line (optional): see [Phone line](#phone-line-apiphone).
+
 **Front end:** [Demo_VR_Site](https://github.com/frozzel/Demo_VR_Site) · **Live:** [cyrusgroupinnovations.com](https://cyrusgroupinnovations.com) · [restaurant demo](https://cyrusgroupinnovations.com/demo)
 
 ## Changing AI models
@@ -135,7 +175,7 @@ Every OpenAI model the server uses is set in one file, [`config/models.js`](conf
 
 | Variable | Default | What it controls |
 | :-- | :-- | :-- |
-| `OPENAI_CHAT_MODEL` | `gpt-6-luna` | Arwin's replies, the restaurant ordering agent and the VR demo chat |
+| `OPENAI_CHAT_MODEL` | `gpt-6-luna` | Arwin's replies, the restaurant ordering agent, the phone line and the VR demo chat |
 | `OPENAI_SUMMARY_MODEL` | `gpt-6-luna` | The conversation summary emailed to the team with each lead |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text for the microphone button |
 | `OPENAI_REASONING_EFFORT` | `none` | Reasoning effort sent with chat requests |
@@ -151,7 +191,7 @@ Every OpenAI model the server uses is set in one file, [`config/models.js`](conf
    It prints the models in use and makes three live calls: a plain chat reply, a real tool-calling order turn (it should add a Harbor Salad with grilled salmon), and a transcription of a saved `public/speech-*.mp3` file if one exists. All three should say OK.
 3. In production, add the same variable under your host's environment settings (DigitalOcean: *App → Settings → Environment Variables*) and redeploy. Remove the variable to go back to the default.
 
-**Keep `OPENAI_REASONING_EFFORT` at `none`** unless you also move the ordering agent to the Responses API. GPT-6 Luna allows function calling through Chat Completions only with reasoning effort `none`, and the restaurant demo depends on function calling. `none` is also the fastest setting for live voice. If you change it, don't add `temperature` or `top_p` to requests; OpenAI rejects those when reasoning is on.
+**Keep `OPENAI_REASONING_EFFORT` at `none`** unless you also move the ordering agent to the Responses API. GPT-6 Luna allows function calling through Chat Completions only with reasoning effort `none`, and the restaurant demo and phone line depend on function calling. `none` is also the fastest setting for live voice. If you change it, don't add `temperature` or `top_p` to requests; OpenAI rejects those when reasoning is on.
 
 **Migration history:** GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini leave OpenAI's API on January 14, 2027, and `whisper-1` / `gpt-4o-mini-transcribe` on February 26, 2027. This server moved to `gpt-6-luna` and `gpt-transcribe` in December 2026.
 

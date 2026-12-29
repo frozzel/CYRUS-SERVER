@@ -23,7 +23,7 @@ async function withDashboard(services, run) {
 }
 
 test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
-  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/resumes', '/api/activity', '/api/unemployment']) assert.equal((await call(path)).status, 401);
   assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
   const page = await call('/');
   assert.equal(page.status, 200);

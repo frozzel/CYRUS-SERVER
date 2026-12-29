@@ -12,7 +12,7 @@ flowchart TB
     SCH["Scheduled tasks"] --> SK["Claude skills<br/>what to do, step by step"]
     SK --> WEB["Live server<br/>POST /memory/mcp"]
     SK --> MAC["Claude desktop app<br/>mcp/stdio.js"]
-    WEB --> T["mcp/tools.js<br/>20 tools, inputs checked"]
+    WEB --> T["mcp/tools.js<br/>21 tools, inputs checked"]
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
@@ -44,7 +44,7 @@ flowchart TB
 
 The skills are saved in Claude, not in this repository.
 
-## The 20 tools
+## The 21 tools
 
 | Tool | What it does | Changes data |
 | :-- | :-- | :-- |
@@ -64,6 +64,7 @@ The skills are saved in Claude, not in this repository.
 | `check_jobs` | Which jobs found elsewhere are new | No |
 | `save_found_jobs` | Remember every job that was judged | Yes |
 | `save_company` | Add a target company and look for its job feed | Yes |
+| `save_resume_version` | Add a base resume, or change its notes | Yes |
 | `start_inbox_run` | Start an inbox check where the last one stopped | Yes |
 | `finish_inbox_run` | Save where each source left off | Yes |
 | `get_ui_week` | One week's employer contacts for the report | No |

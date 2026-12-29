@@ -24,6 +24,7 @@ a { color: var(--accent); }
 .soft { color: var(--soft); }
 .small { font-size: .875rem; }
 .num { font-family: var(--mono); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 button, select, input, textarea { font: inherit; color: inherit; }

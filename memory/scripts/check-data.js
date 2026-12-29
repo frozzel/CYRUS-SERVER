@@ -56,9 +56,9 @@ function compare(name, records, stored, idField, live) {
   compare('opportunities', data.opportunities, opportunities, '_id', live);
   compare('events', data.events, events.filter((e) => e.source === 'import'), 'sourceId');
 
-  compare('unemployment weeks', data.uiFilings, uiFilings, '_id');
-  compare('target companies', data.companies, companies, '_id');
-  compare('resume versions', data.documents, documents, '_id');
+  compare('unemployment weeks', data.uiFilings, uiFilings, '_id', live);
+  compare('target companies', data.companies, companies, '_id', live);
+  compare('resume versions', data.documents, documents, '_id', live);
 
   const key = (f) => `${f.opportunityId || ''}|${f.contactId || ''}`;
   compare('follow-ups', data.followUps.map((f) => ({ ...f, subject: key(f), status: 'open' })), followUps.filter((f) => f.createdBy === BY), 'subject', live);

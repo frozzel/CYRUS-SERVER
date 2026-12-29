@@ -226,6 +226,16 @@ const TOOLS = [
     run: (services, input) => services.saveCompany(input)
   },
   {
+    name: 'save_resume_version',
+    title: 'Save a base resume version',
+    description: 'Add a base resume to the list on the dashboard, or change its notes. For base versions only: a resume tailored for one job goes on that job with save_opportunity. A saved version keeps its file for good, because past applications link to it, so a new file is a new version. When one replaces another, change the old one\'s status too.',
+    inputSchema: object({
+      name: text('Name of the version, such as "Tech (Jan 2027 v3)"'), useFor: text('Which jobs it is for'), leadWith: text('What it leads with, or what changed'),
+      status: text('Starts with "Ready" if it can be used now, otherwise such as "Replaced by v3 on 12/28"'), url: text('Drive link to the PDF')
+    }, ['name']),
+    run: (services, input) => services.saveResume(input)
+  },
+  {
     name: 'start_inbox_run',
     title: 'Start an inbox check',
     description: 'Call once at the start of an inbox check. Returns when to start reading each source (since), follow-ups that are due, and applications missing a resume or job description. If alreadyRunning is true, stop: another check is under way.',

@@ -117,7 +117,8 @@ function headline(b) {
   return `You have ${parts.length ? `${parts.join(', ')} and ${last}` : last}.`;
 }
 
-function today() {
+async function today() {
+  const recent = (await api('/activity?limit=5').catch(() => ({ events: [] }))).events; // the rest of the page works without it
   const b = data.briefing;
   const week = b.unemployment.thisWeek;
   const lastWeek = b.unemployment.lastFinishedWeek;
@@ -144,7 +145,44 @@ function today() {
         h('button', { type: 'button', 'aria-label': `Skip: ${titleOf(o)}`, onclick: (e) => change(e.currentTarget, `/jobs/${o.opportunityId}`, { status: 'declined' }, `Skipped ${titleOf(o)}.`) }, 'Skip')))))),
     block('Missing details', rows(b.missingDetails.map((o) => h('li', {}, h('span', { cls: 'soft' }, 'Still needed'), h('div', {}, jobLink(o), h('p', { cls: 'soft' }, needed(o.missing))), h('button', { type: 'button', onclick: () => showForm(o) }, 'Fill in'))))),
     block('Coming up in the next 7 days', rows(coming.map((f) => h('li', {}, h('span', { cls: 'num' }, shortDay(f.dueAt)), h('div', {}, jobLink(f), h('p', { cls: 'soft' }, f.what)))))
-      , 'No reminders in the next 7 days.')
+      , 'No reminders in the next 7 days.'),
+    recent.length > 0 && block('Latest activity', [...rows(recent.map((e) => activityRow(e, true))), h('div', {}, h('button', { type: 'button', onclick: () => { location.hash = 'activity'; } }, 'See all activity'))])
+  ];
+}
+
+/* ---- Activity ---- */
+let activityView = { show: '', search: '' };
+const ACTIVITY = { '': 'All', applications: 'Applications', messages: 'Messages and calls', decisions: 'Decisions', general: 'Posts and planning' };
+const KIND_WORDS = { message: 'Message', call: 'Call', application: 'Application', interview: 'Interview', decision: 'Decision', post: 'Post', note: 'Note' };
+
+// Imported lines start with "Activity log, LinkedIn (Company / Person): ", which the row already shows.
+const activityRow = (e, short) => h('li', {}, h('span', { cls: 'num' }, dayTime(e.at)),
+  h('div', {}, h('p', { cls: 'soft small' }, [KIND_WORDS[e.kind] || e.kind, e.kind === 'message' && e.direction && (e.direction === 'in' ? 'received' : 'sent')].filter(Boolean).join(' '), (e.company || e.person) && ' · ', jobLink(e, [e.person, e.company].filter(Boolean).join(', '))),
+    h('p', { cls: short ? 'short' : 'pre' }, e.summary)), link(e.link, 'Open'));
+
+async function activity() {
+  const list = h('div', { cls: 'sections' });
+  let shown = [];
+  let asked = 0; // only the newest question may answer
+  const load = async (older) => {
+    const mine = ++asked;
+    const answer = await api(`/activity?${new URLSearchParams({ show: activityView.show, search: activityView.search, skip: older ? shown.length : 0 })}`);
+    if (mine !== asked) return;
+    shown = older ? [...shown, ...answer.events] : answer.events;
+    list.replaceChildren(...(shown.length ? rows(shown.map((e) => activityRow(e))) : [h('p', { cls: 'empty' }, activityView.search ? 'Nothing matches that search.' : 'Nothing here yet.')]),
+      ...(answer.more ? [h('div', {}, h('button', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; again(true); } }, 'Show older'))] : []));
+  };
+  const again = (older) => load(older).catch((err) => say(err.message));
+  await load();
+  const filters = Object.entries(ACTIVITY).map(([show, label]) => h('button', {
+    type: 'button', 'aria-pressed': String(activityView.show === show),
+    onclick: (e) => { activityView.show = show; filters.forEach((f) => f.setAttribute('aria-pressed', String(f === e.currentTarget))); again(); }
+  }, label));
+  let typing;
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'Activity'), h('p', { cls: 'soft' }, 'Everything saved, newest first: applications, messages, decisions, posts and planning.')),
+    h('div', { cls: 'filters' }, filters, h('input', { type: 'search', placeholder: 'Company, person or words', 'aria-label': 'Search activity', value: activityView.search, oninput: (e) => { activityView.search = e.target.value.trim(); clearTimeout(typing); typing = setTimeout(again, 300); } })),
+    list
   ];
 }
 
@@ -329,8 +367,18 @@ function rich(words) {
   return [...parts, words.slice(from)];
 }
 
+// The base resumes: the ones to use first, then the older ones, which past applications link to.
+function resumeSection(resumes) {
+  const card = (r) => h('li', { cls: 'fact' }, h('div', {}, h('strong', {}, r.name), h('p', { cls: 'soft small' }, r.status), r.useFor && h('p', {}, `For: ${r.useFor}`), r.leadWith && h('p', {}, `Leads with: ${r.leadWith}`),
+    r.sentTo.length > 0 && h('p', { cls: 'small' }, 'Sent to: ', r.sentTo.map((o, i) => [i > 0 && ', ', jobLink(o, o.company)]))), link(r.url, 'Open') || h('span', { cls: 'soft small' }, 'No file yet'));
+  const older = resumes.filter((r) => !r.ready);
+  return h('section', {}, h('h2', { tabindex: '-1' }, 'Resume versions'), rows(resumes.filter((r) => r.ready).map(card)),
+    older.length > 0 && h('details', { cls: 'card' }, h('summary', {}, `Older and unfinished versions (${older.length})`), rows(older.map(card))),
+    h('p', { cls: 'soft small' }, 'Resumes tailored for one job are on that job. To add a base version, tell Claude.'));
+}
+
 async function profile() {
-  const saved = await api('/profile');
+  const [saved, { resumes }] = await Promise.all([api('/profile'), api('/resumes').catch(() => ({ resumes: [] }))]);
   const [start, ...sections] = readProfile(saved.profile);
   const edit = (item, labels, title) => h('button', { type: 'button', cls: 'link edit', 'aria-label': `Edit: ${(item.cells?.[1] || item.text).slice(0, 80)}`, onclick: () => showFact(saved.profile, item, labels, title) }, 'Edit');
   const draw = (b, title) => {
@@ -346,6 +394,7 @@ async function profile() {
     return h('section', {}, h('h2', { tabindex: '-1' }, s.title), s.blocks.map((b) => draw(b, s.title)),
       last && h('div', {}, h('button', { type: 'button', 'aria-label': `Add to ${s.title}`, onclick: () => showFact(saved.profile, { ...blank, after: last.end }, last.head || ['Fact'], s.title) }, 'Add')));
   });
+  if (resumes.length) { sections.push({ title: 'Resume versions' }); drawn.push(resumeSection(resumes)); }
   return [
     h('div', { cls: 'lead beside' }, h('h1', {}, 'Profile'),
       h('p', { cls: 'soft' }, 'The facts Claude uses for every resume, cover letter, message and interview answer. '),
@@ -379,6 +428,7 @@ const ICONS = [
   [/skill/i, 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16'],
   [/project/i, 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z'],
   [/never/i, `${RING}M5.6 5.6l12.8 12.8`],
+  [/resume versions/i, 'M8 3h7l4 4v11H8ZM15 3v4h4M5 7v14h11'],
   [/resume/i, 'M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6'],
   [/online/i, `${RING}M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18`]
 ];
@@ -599,7 +649,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], unemployment: ['GDOL', unemployment] };
+const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], unemployment: ['GDOL', unemployment], activity: ['Activity', activity, 'today'] }; // the third one: opened from that page, not from the bar
 let page = 'today';
 let onScroll = null; // set by a page that follows the scrolling
 
@@ -609,7 +659,7 @@ async function show() {
   document.title = `${PAGES[page][0]} · Job search`;
   app.replaceChildren(
     h('header', { cls: 'bar' },
-      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-label': label, title: label, 'aria-current': id === page && 'page' }, iconFor(label), h('span', { cls: 'name' }, label)))),
+      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).filter(([, [, , from]]) => !from).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-label': label, title: label, 'aria-current': id === (PAGES[page][2] || page) && 'page' }, iconFor(label), h('span', { cls: 'name' }, label)))),
       h('div', { cls: 'tools' }, [['Add job', () => showForm()], ['Sign out', signOut]].map(([label, onclick]) => h('button', { type: 'button', 'aria-label': label, title: label, onclick }, iconFor(label), h('span', { cls: 'name' }, label))))),
     h('main', {}, content.filter(Boolean)));
   measure();

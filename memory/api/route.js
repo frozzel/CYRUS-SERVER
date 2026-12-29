@@ -106,6 +106,10 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
   api.get('/companies', answer('companies', () => services.listCompanies()));
   api.post('/companies', answer('add company', (req) => services.saveCompany({ ...validate(NEW_COMPANY, req.body || {}), careful: true })));
   api.post('/companies/:id', answer('change company', (req) => services.saveCompany({ ...validate(COMPANY_CHANGE, req.body || {}), companyId: req.params.id, careful: true })));
+  api.get('/resumes', answer('resumes', () => services.listResumes()));
+  api.get('/activity', answer('activity', ({ query }) => services.listActivity({
+    ...(typeof query.show === 'string' && query.show && { show: query.show }), ...(typeof query.search === 'string' && { search: query.search }), ...(query.skip && { skip: Number(query.skip) }), ...(query.limit && { limit: Number(query.limit) })
+  })));
   api.get('/profile', answer('profile', () => services.getProfile()));
   api.post('/profile', answer('change profile', (req) => services.updateProfile({ edits: [validate(FACT, req.body || {})] })));
   api.get('/unemployment', answer('unemployment week', (req) => services.getUiWeek(typeof req.query.date === 'string' ? { date: req.query.date } : {})));

@@ -22,11 +22,11 @@ How the parts fit together: [SYSTEM_MAP.md](SYSTEM_MAP.md).
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `save_resume_version`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Dashboard
 
-`/memory/dashboard` on this server: what to do today, every job with its history, people, the target companies, the career profile, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
+`/memory/dashboard` on this server: what to do today, every job with its history, people, the target companies, the career profile and base resumes, all activity, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
 
 - Set `JOB_DASHBOARD_PASSWORD` (at least 14 characters). Without it, the page doesn't exist. `JOB_MEMORY_KEY` has to be set too.
 - On this computer: `npm run dev`, then open `http://localhost:8080/memory/dashboard`. It shows the real database, so changes are real.
@@ -52,6 +52,7 @@ Test it with `npm run memory:check:calendar`.
 
 The facts every resume, letter and answer must agree with. The database holds the master copy. `get_profile` reads it, and `update_profile` corrects a fact. The last 20 versions are kept.
 
+- `npm run memory:resumes` shows the base resumes; with `-- --load` it saves the ones in `memory/private/resumes.json`
 - `npm run memory:profile` shows it
 - `npm run memory:profile -- --edit` writes it to `memory/private/profile.md`, to change by hand
 - `npm run memory:profile -- --load` saves that file back

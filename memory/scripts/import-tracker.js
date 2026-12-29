@@ -68,9 +68,9 @@ async function save(data) {
   await importAll('opportunities', Opportunity, data.opportunities, byId);
   await importAll('events', Event, data.events.map((e) => ({ ...e, source: 'import', loggedBy: BY })), ({ source, sourceId }) => ({ source, sourceId }));
   await importAll('unemployment weeks', UiFiling, data.uiFilings, byId);
-  // Nothing else writes these two yet, so the tracker always wins.
-  await importAll('target companies', Company, data.companies, byId, true);
-  await importAll('resume versions', Document, data.documents, byId, true);
+  // The dashboard and the tools change these too, so what they saved is kept.
+  await importAll('target companies', Company, data.companies, byId);
+  await importAll('resume versions', Document, data.documents, byId);
 
   for (const followUp of data.followUps) {
     // Once imported, a follow-up lives in the database: never bring back a closed one.

@@ -127,3 +127,36 @@ test('a profile edit must match exactly once, or nothing changes', () => {
   assert.throws(() => applyEdits(text, [{ find: 'Atlanta', replace: 'x' }]), /Not found/);
   assert.throws(() => applyEdits(text, [{ find: '', replace: 'x' }]), /needs "find"/);
 });
+
+test('resume versions: the ready ones come first, with the jobs each file went to', () => {
+  const { buildResumeList } = require('../memory/services/resumes');
+  const file = 'https://drive.google.com/file/d/1v_KUBfsnekZ2Mkx61cOKRu_Z6rHfSahH';
+  const list = buildResumeList({
+    resumes: [{ _id: 'a', name: 'A old', status: 'Replaced by v2', url: `${file}/view` }, { _id: 'b', name: 'B', status: 'Ready: use this' }],
+    jobs: [{ _id: 'toast', company: 'Toast', resume: { url: `${file}/edit?usp=sharing` } }, { _id: 'x', company: 'X', resume: { url: 'https://drive.google.com/file/d/1WTahuUdM9RRqgtiv5A9AQvLyBzMBEx70/view' } }]
+  });
+  assert.deepEqual(list.map((r) => [r.resumeId, r.ready, r.sentTo.map((o) => o.company)]), [['b', true, []], ['a', false, ['Toast']]]);
+});
+
+test('resume versions: a saved version never gets another file', async () => {
+  const { Document } = require('../memory/models');
+  const { saveResume } = require('../memory/services');
+  const real = { findById: Document.findById, create: Document.create, updateOne: Document.updateOne };
+  const writes = [];
+  const saved = { _id: 'resume-tech', name: 'Tech', url: 'https://drive.google.com/file/d/1WTahuUdM9RRqgtiv5A9AQvLyBzMBEx70/view' };
+  Object.assign(Document, { findById: (id) => ({ lean: async () => (id === 'resume-tech' ? saved : null) }), create: async (doc) => writes.push(doc), updateOne: async (where, set) => writes.push([where, set]) });
+  try {
+    await assert.rejects(saveResume({ name: 'Tech', url: 'https://drive.google.com/file/d/1I-tBG3xtYftgO7ph7NDDlAg-nmgrU3hs/view' }), /new version/);
+    await assert.rejects(saveResume({ name: ' ' }), /Give the name/);
+    await saveResume({ name: 'Tech', status: 'Replaced' });
+    await saveResume({ name: 'Tech (v2)', status: 'Ready' });
+  } finally { Object.assign(Document, real); }
+  assert.deepEqual(writes, [[{ _id: 'resume-tech' }, { $set: { status: 'Replaced' } }], { _id: 'resume-tech-v2', kind: 'resume', name: 'Tech (v2)', status: 'Ready' }]);
+});
+
+test('activity: only known filters and sizes are accepted', async () => {
+  const { listActivity } = require('../memory/services');
+  await assert.rejects(listActivity({ show: 'constructor' }), /must be one of/);
+  await assert.rejects(listActivity({ limit: 1000 }), /limit must be/);
+  await assert.rejects(listActivity({ skip: NaN }), /skip/);
+});

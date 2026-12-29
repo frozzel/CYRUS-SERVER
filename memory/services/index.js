@@ -4,7 +4,7 @@ const { logEvent } = require('./events');
 const { missingDocuments } = require('./documents');
 const { saveFollowUp } = require('./followUps');
 const { startInboxRun, finishInboxRun } = require('./inboxRuns');
-const { getUiWeek, saveUiFiling } = require('./uiWeek');
+const { getUiWeek, saveUiFiling, saveUiPayment } = require('./uiWeek');
 const { saveOpportunity } = require('./opportunities');
 const { getOpportunity } = require('./jobFile');
 const { listOpportunities } = require('./jobList');
@@ -17,4 +17,4 @@ const { mergeContacts } = require('./mergeContacts');
 const { saveFile, getFile, readSentFile } = require('./files');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, listOpportunities, listCompanies, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, mergeContacts, saveFile, getFile, readSentFile, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveUiPayment, saveOpportunity, getOpportunity, listOpportunities, listCompanies, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, mergeContacts, saveFile, getFile, readSentFile, MemoryError };

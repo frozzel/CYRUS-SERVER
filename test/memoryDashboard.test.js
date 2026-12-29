@@ -158,3 +158,15 @@ test('dashboard: saving a company never changes another one or guesses a feed fo
   } finally { Object.assign(Company, real); }
   assert.deepEqual(writes, [[{ _id: 'olo' }, { $set: { notes: 'x' } }], { _id: 'olo-foods', name: 'Olo Foods' }]);
 });
+
+test('dashboard: a payment request is checked before it is saved', async () => {
+  const seen = [];
+  await withDashboard({ saveUiPayment: async (input) => { seen.push(input); return { saved: true }; } }, async ({ call, signIn }) => {
+    const body = { weekEnding: '2026-12-26', submitted: '12/26/2026' };
+    assert.equal((await call('/api/unemployment/payment', { body })).status, 401);
+    const headers = { cookie: (await signIn()).split(';')[0] };
+    assert.equal((await call('/api/unemployment/payment', { body, headers })).status, 200);
+    assert.equal((await call('/api/unemployment/payment', { body: { ...body, confirmation: { $ne: 1 } }, headers })).status, 400);
+  });
+  assert.deepEqual(seen, [{ weekEnding: '2026-12-26', submitted: '12/26/2026' }]);
+});

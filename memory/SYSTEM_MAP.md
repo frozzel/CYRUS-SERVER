@@ -67,7 +67,7 @@ The skills are saved in Claude, not in this repository.
 | `start_inbox_run` | Start an inbox check where the last one stopped | Yes |
 | `finish_inbox_run` | Save where each source left off | Yes |
 | `get_ui_week` | One week's employer contacts for the report | No |
-| `save_ui_filing` | Record a report that was submitted | Yes |
+| `save_ui_filing` | Record a report that was submitted, or its payment request | Yes |
 
 No tool can delete a record, send a message or submit an application.
 

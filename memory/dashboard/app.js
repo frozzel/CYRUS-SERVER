@@ -453,7 +453,8 @@ async function unemployment() {
       h('p', { cls: 'soft' }, w.alreadyFiled ? `Filed ${plainDay(w.alreadyFiled.submittedOn)}. Confirmation ${w.alreadyFiled.confirmation}.` : `${count(w.employers, 'new employer')} on ${count(w.days, 'day')}. ${w.requirementMet ? 'That is enough to report.' : 'Georgia asks for 3 on 3 different days.'}`),
       h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: go(-7) }, 'Week before'), h('button', { type: 'button', disabled: !w.weekIsOver, onclick: go(7) }, 'Week after'))),
     w.alreadyFiled && block('Payment request', [h('dl', { cls: 'card facts' }, [['Requested', w.alreadyFiled.payment?.submitted || 'Not recorded'], ['Confirmation', w.alreadyFiled.payment?.confirmation], ['Earnings reported', w.alreadyFiled.payment?.grossEarnings], ['Notes', w.alreadyFiled.notes]]
-      .filter(([, value]) => value).map(([label, value]) => [h('dt', {}, label), h('dd', { cls: 'pre' }, value)]))]),
+      .filter(([, value]) => value).map(([label, value]) => [h('dt', {}, label), h('dd', { cls: 'pre' }, value)])),
+      h('div', {}, h('button', { type: 'button', onclick: () => showPayment(w) }, w.alreadyFiled.payment ? 'Edit payment request' : 'Add payment request'))]),
     w.warnings.length > 0 && !w.alreadyFiled && h('ul', { cls: 'card warn' }, w.warnings.map((t) => h('li', {}, t))),
     block('Contacts to report', rail(w.contacts.map((c) => ticket(c.missing.length && !w.alreadyFiled ? 'waiting' : 'fresh', c.employer, c.date,
       h('h3', {}, jobLink(c, c.jobDetails)),
@@ -463,6 +464,24 @@ async function unemployment() {
     w.alsoPossible.length > 0 && block('Could also be reported', rows(w.alsoPossible.map((c) => h('li', {}, h('span', { cls: 'num' }, c.date), h('div', {}, jobLink(c, c.name)))))),
     w.leftOut.length > 0 && h('details', { cls: 'card' }, h('summary', {}, `Left out (${w.leftOut.length})`), h('ul', {}, w.leftOut.map((c) => h('li', { cls: 'soft' }, `${c.name}: ${c.why}`))))
   ];
+}
+
+function showPayment(w) {
+  const now = w.alreadyFiled.payment || {};
+  const fields = [['submitted', 'When you requested it', '120'], ['confirmation', 'Confirmation, or "None shown"', '200'], ['grossEarnings', 'Gross earnings you reported', '40']];
+  const inputs = fields.map(([name, , maxlength]) => h('input', { name, type: 'text', value: now[name] || '', maxlength, required: name === 'submitted' }));
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const save = h('button', { cls: 'main' }, 'Save');
+  openSheet(`Payment request, week ending ${plainDay(w.weekEnding)}`, h('form', { cls: 'card', onsubmit: async (e) => {
+    e.preventDefault();
+    // Only what changed is sent. An emptied box is left as it was.
+    const body = Object.fromEntries(inputs.map((input) => [input.name, input.value.trim()]).filter(([name, value]) => value && value !== (now[name] || '')));
+    if (!Object.keys(body).length) { problem.textContent = 'Nothing has changed.'; return; }
+    save.disabled = true;
+    try { await api('/unemployment/payment', { weekEnding: w.weekEnding, ...body }); } catch (err) { problem.textContent = err.message; save.disabled = false; return; }
+    sheet.close();
+    try { await show(); say('Payment request saved.'); } catch { say('Saved, but the page could not be refreshed. Reload it.'); }
+  } }, inputs.map((input, i) => h('label', {}, fields[i][1], input)), problem, h('div', { cls: 'actions' }, save)));
 }
 
 /* ---- One job ---- */

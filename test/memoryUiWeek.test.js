@@ -66,3 +66,24 @@ test('ui week: an application that is not linked to a job is pointed out', () =>
   assert.match(result.warnings.join(' '), /not linked to a job.*Acme/);
   assert.equal(fit('Restaurant Manager, Woodstock location', 20), 'Restaurant Manager');
 });
+
+test('ui week: a payment request is added to a filed week, and changes only what is given', async () => {
+  const { UiFiling } = require('../memory/models');
+  const { saveUiFiling, saveUiPayment } = require('../memory/services');
+  const real = UiFiling.findById;
+  const filing = new UiFiling({ _id: '2026-12-26', submittedOn: '2026-12-27', confirmation: '1', payment: { confirmation: 'None shown' } });
+  let saves = 0;
+  filing.save = async () => { await filing.validate(); saves += 1; };
+  UiFiling.findById = async (id) => (id === '2026-12-26' ? filing : null);
+  try {
+    await saveUiPayment({ weekEnding: '2026-12-26', submitted: ' 12/26/2026 ' });
+    await saveUiFiling({ weekEnding: '2026-12-26', payment: { grossEarnings: '$0.00' } });
+    assert.deepEqual(filing.toObject().payment, { confirmation: 'None shown', submitted: '12/26/2026', grossEarnings: '$0.00' });
+    assert.equal(filing.confirmation, '1');
+    assert.equal(saves, 2);
+    await assert.rejects(saveUiPayment({ weekEnding: '2026-12-19', submitted: 'x' }), /not saved yet/);
+    await assert.rejects(saveUiPayment({ weekEnding: '2026-12-25', submitted: 'x' }), /Saturday/);
+    await assert.rejects(saveUiPayment({ weekEnding: '2026-12-26', submitted: ' ' }), /Say when/);
+    await assert.rejects(saveUiFiling({ weekEnding: '2026-12-26', opportunityIds: ['a'] }), /confirmation number/);
+  } finally { UiFiling.findById = real; }
+});

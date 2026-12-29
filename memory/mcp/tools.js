@@ -253,13 +253,14 @@ const TOOLS = [
   {
     name: 'save_ui_filing',
     title: 'Save an unemployment filing',
-    description: 'After Dennis has submitted the work search in MyUI and given you the confirmation number, save it and mark the contacts as reported. Never call it before he confirms that it was submitted.',
+    description: 'After Dennis has submitted the work search in MyUI and given you the confirmation number, save it and mark the contacts as reported. Never call it before he confirms that it was submitted. The weekly payment request is a separate step in MyUI: give it as payment, either together with the work search or later with only weekEnding and payment.',
     inputSchema: object({
       weekEnding: text('The Saturday the week ended, YYYY-MM-DD'),
       confirmation: text('The work search confirmation number from MyUI'),
       submittedOn: text('Day it was submitted, YYYY-MM-DD. Default today'),
-      opportunityIds: { type: 'array', items: text('Opportunity id'), description: 'The contacts that were actually reported' }
-    }, ['weekEnding', 'confirmation', 'opportunityIds']),
+      opportunityIds: { type: 'array', items: text('Opportunity id'), description: 'The contacts that were actually reported' },
+      payment: object({ submitted: text('When it was requested, MM/DD/YYYY'), confirmation: text('Its confirmation, or "None shown"'), grossEarnings: text('Gross earnings reported, such as "$0.00"') }, [], 'The weekly payment request, in his words. Never guess it')
+    }, ['weekEnding']),
     run: (services, input) => services.saveUiFiling(input)
   }
 ];

@@ -173,16 +173,35 @@ async function getUiWeek({ date } = {}) {
   };
 }
 
-// After Dennis submits: keeps the confirmation number and marks the contacts as reported.
-async function saveUiFiling({ weekEnding, confirmation, submittedOn, opportunityIds }) {
+function mustBeSaturday(weekEnding) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(weekEnding || '') || Number.isNaN(Date.parse(weekEnding)) || weekday(weekEnding) !== 6) throw new MemoryError('weekEnding must be a Saturday, as YYYY-MM-DD.');
+}
+
+// The weekly benefit request, a separate step in MyUI. Only the parts that are given change.
+async function saveUiPayment({ weekEnding, submitted, confirmation, grossEarnings }) {
+  mustBeSaturday(weekEnding);
+  const given = Object.entries({ submitted, confirmation, grossEarnings }).filter(([, value]) => value?.trim());
+  if (!given.length) throw new MemoryError('Say when the payment was requested, its confirmation or the earnings reported.');
+  const filing = await UiFiling.findById(weekEnding);
+  if (!filing) throw new MemoryError(`The work search for the week ending ${weekEnding} is not saved yet. Save that first.`);
+  for (const [field, value] of given) filing.set(`payment.${field}`, value.trim());
+  await filing.save();
+  log.ok('unemployment payment request saved', { ending: weekEnding });
+  return { saved: true, weekEnding };
+}
+
+// After Dennis submits: keeps the confirmation number and marks the contacts as reported.
+async function saveUiFiling({ weekEnding, confirmation, submittedOn, opportunityIds, payment }) {
+  mustBeSaturday(weekEnding);
+  if (payment && !confirmation && !opportunityIds) return saveUiPayment({ weekEnding, ...payment }); // the work search is saved already
+  if (!confirmation) throw new MemoryError('Give the work search confirmation number.');
   if (!opportunityIds?.length) throw new MemoryError('Say which contacts were reported (opportunityIds from get_ui_week).');
   const ids = [...new Set(opportunityIds)];
   const known = await Opportunity.find({ _id: { $in: ids } }).distinct('_id');
   const unknown = ids.filter((id) => !known.includes(id));
   if (unknown.length) throw new MemoryError(`No opportunity "${unknown.join('", "')}".`);
   try {
-    await UiFiling.create({ _id: weekEnding, confirmation, submittedOn: submittedOn || easternDay(new Date()), opportunityIds: ids });
+    await UiFiling.create({ _id: weekEnding, confirmation, submittedOn: submittedOn || easternDay(new Date()), opportunityIds: ids, ...(payment && { payment }) });
   } catch (err) {
     if (!isDuplicate(err)) throw err;
     const before = await UiFiling.findById(weekEnding).lean();
@@ -193,4 +212,4 @@ async function saveUiFiling({ weekEnding, confirmation, submittedOn, opportunity
   return { saved: true, weekEnding, confirmation, contacts: ids.length };
 }
 
-module.exports = { getUiWeek, saveUiFiling, buildWeek, address, lastFinishedWeek, saturdayOf, fit, LIMITS };
+module.exports = { getUiWeek, saveUiFiling, saveUiPayment, buildWeek, address, lastFinishedWeek, saturdayOf, fit, LIMITS };

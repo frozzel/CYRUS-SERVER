@@ -23,7 +23,7 @@ async function withDashboard(services, run) {
 }
 
 test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
-  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/unemployment']) assert.equal((await call(path)).status, 401);
   assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
   const page = await call('/');
   assert.equal(page.status, 200);
@@ -113,4 +113,48 @@ test('dashboard: a profile edit changes one line and leaves the rest alone', asy
     assert.equal((await send(addLine(text, last.end, '- Added'))).status, 200);
   });
   assert.equal(text, '# Facts\nIntro.\n\n## Contact\n- Phone: 2\n- Phone: 1 (home)\n\n## Work\n| Dates | Title |\n| --- | --- |\n| 2020 | A \\| D |\n| 2021 | C |\n\nA note.\n\n## Never say\n- Last line\n- Added');
+});
+
+test('dashboard: companies come with their jobs and people, and changes are checked', async () => {
+  const { buildCompanyList } = require('../memory/services/companyList');
+  const [par, toast, apex] = buildCompanyList({
+    companies: [{ _id: 'apex', name: 'Apex Systems', tier: '3 - Recruiters' }, { _id: 'toast', name: 'Toast', tier: '1 - Remote', board: { type: 'greenhouse', token: 'toast' } }, { _id: 'par', name: 'PAR Technology (Brink POS)', tier: '1 - Atlanta' }],
+    contacts: [{ _id: 'a', name: 'A', company: 'PAR Technology' }, { _id: 'b', name: 'B', company: 'Toastmasters' }, { _id: 'c', name: 'C', company: 'Toast', flagged: true }, { _id: 'd', name: 'D' }],
+    jobs: [{ _id: 'j1', company: 'Toast', status: 'applied' }, { _id: 'j2', company: 'Client not named', via: 'Apex Systems', status: 'inquiry' }]
+  });
+  assert.deepEqual([par.companyId, par.people.map((p) => p.contactId), par.jobs], ['par', ['a'], []]);
+  assert.deepEqual([toast.feed, toast.people, toast.jobs.map((o) => o.opportunityId)], ['greenhouse:toast', [], ['j1']]);
+  assert.deepEqual(apex.jobs.map((o) => o.opportunityId), ['j2']);
+
+  const seen = [];
+  await withDashboard({ saveCompany: async (input) => { seen.push(input); return { saved: true }; } }, async ({ call, signIn }) => {
+    const headers = { cookie: (await signIn()).split(';')[0] };
+    assert.equal((await call('/api/companies', { body: { name: 'New' }, headers })).status, 200);
+    assert.equal((await call('/api/companies', { body: { tier: '1' }, headers })).status, 400);
+    assert.equal((await call('/api/companies/toast', { body: { notes: 'x', checkPages: false }, headers })).status, 200);
+    assert.equal((await call('/api/companies/toast', { body: { companyId: 'other' }, headers })).status, 400);
+    assert.equal((await call('/api/companies/toast', { body: { careful: false }, headers })).status, 400);
+  });
+  assert.deepEqual(seen, [{ name: 'New', careful: true }, { notes: 'x', checkPages: false, companyId: 'toast', careful: true }]);
+});
+
+test('dashboard: saving a company never changes another one or guesses a feed for a known one', async () => {
+  const { Company } = require('../memory/models');
+  const { saveCompany } = require('../memory/services');
+  const list = [{ _id: 'olo', name: 'Olo' }, { _id: 'toast', name: 'Toast', board: { type: 'greenhouse', token: 'toast' } }];
+  const query = (value) => ({ select: () => ({ lean: async () => value }) });
+  const real = { find: Company.find, findById: Company.findById, create: Company.create, updateOne: Company.updateOne };
+  const writes = [];
+  let calls = 0;
+  const http = async () => { calls += 1; return { ok: false, status: 404 }; };
+  Object.assign(Company, { find: () => query(list), findById: (id) => query(list.find((c) => c._id === id)), create: async (doc) => writes.push(doc), updateOne: async (where, set) => writes.push([where, set]) });
+  try {
+    await assert.rejects(saveCompany({ name: 'Toast Inc', careful: true, http }), /already on the list/);
+    await saveCompany({ companyId: 'olo', notes: 'x', careful: true, http });
+    assert.equal(calls, 0);
+    await assert.rejects(saveCompany({ companyId: 'olo', feed: 'lever:nope', careful: true, http }), /could not be read/);
+    await assert.rejects(saveCompany({ companyId: 'gone', notes: 'x', careful: true, http }), /No company/);
+    await saveCompany({ name: 'Olo Foods', careful: true, http });
+  } finally { Object.assign(Company, real); }
+  assert.deepEqual(writes, [[{ _id: 'olo' }, { $set: { notes: 'x' } }], { _id: 'olo-foods', name: 'Olo Foods' }]);
 });

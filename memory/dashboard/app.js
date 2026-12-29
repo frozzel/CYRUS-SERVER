@@ -194,6 +194,129 @@ function people() {
   ];
 }
 
+/* ---- Companies ---- */
+let companiesView = { group: '', search: '' };
+// A tier is saved as "1 - Remote": how important, then the group. The scout uses the number, so it stays in the data.
+const groupOf = (c) => (c.tier || '').replace(/^\d+\s*[-–]\s*/, '') || 'No group';
+const priorityOf = (c) => /^\d+/.exec(c?.tier || '')?.[0] || '';
+const PRIORITIES = { 1: '1, first choice', 2: '2, second choice', 3: '3, backup' };
+const CONNECTIONS = { connected: 'Connected', pending: 'Request sent', suggested: 'Suggested' };
+const openingsOf = (c) => (c.feed ? 'Read on every search' : c.checkPages === false ? 'Not checked' : c.pagesCheckedAt ? `Checked ${shortDay(c.pagesCheckedAt)}` : 'Not checked yet');
+// Some saved addresses have no https:// in front.
+const site = (address) => link(/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(address || '') ? `https://${address}` : address, 'Open') || address;
+
+async function companies() {
+  const { companies: all } = await api('/companies');
+  const groups = [...new Set(all.map(groupOf))];
+  if (companiesView.group && !groups.includes(companiesView.group)) companiesView.group = '';
+  const inGroup = (group) => all.filter((c) => !group || groupOf(c) === group);
+  const list = h('div');
+  const draw = () => {
+    const words = companiesView.search.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = inGroup(companiesView.group).filter((c) => words.every((w) => [c.name, c.whatTheyDo, c.location, c.targetRoles].join(' ').toLowerCase().includes(w)));
+    list.replaceChildren(found.length
+      ? h('div', { cls: 'table' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Company', 'Group', 'People', 'Openings', 'Your jobs there'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, found.map((c) => {
+          const connected = c.people.filter((p) => p.connection === 'connected').length;
+          return h('tr', {},
+            h('td', {}, h('strong', {}, h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `company/${c.companyId}`; } }, c.name)), h('div', { cls: 'soft small' }, c.whatTheyDo)),
+            h('td', { cls: 'small' }, groupOf(c)),
+            h('td', { cls: 'small', 'data-label': 'People' }, c.people.length ? `${c.people.length}${connected ? `, ${connected} connected` : ''}` : 'No one yet'),
+            h('td', { cls: 'small', 'data-label': 'Openings' }, openingsOf(c)),
+            h('td', {}, c.jobs.map((o) => h('div', {}, statusTag(o.status)))));
+        }))))
+      : h('p', { cls: 'empty' }, all.length ? 'No company matches that search.' : 'No companies here yet.'));
+  };
+  draw();
+  const filters = ['', ...groups].map((group) => {
+    const label = `${group || 'All'} (${inGroup(group).length})`;
+    return h('button', {
+      type: 'button', 'aria-pressed': String(companiesView.group === group), 'aria-label': label,
+      onclick: (e) => { companiesView.group = group; filters.forEach((f) => f.setAttribute('aria-pressed', String(f === e.currentTarget))); draw(); }
+    }, iconFor(group || 'All'), h('span', { cls: 'name' }, label));
+  });
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'Companies'), h('p', { cls: 'soft' }, `${count(all.length, 'target company', 'target companies')}. The job scout checks their openings every week.`),
+      h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: () => showCompanyForm() }, 'Add company'))),
+    h('div', { cls: 'filters icons' }, filters, h('input', { type: 'search', placeholder: 'Name, place or job title', 'aria-label': 'Search companies', value: companiesView.search, oninput: (e) => { companiesView.search = e.target.value; draw(); } })),
+    list
+  ];
+}
+
+async function showCompany(id) {
+  let c;
+  try { c = (await api('/companies')).companies.find((one) => one.companyId === id); } catch (err) { say(err.message); return; }
+  if (!c) { say('That company is not on the list.'); return; }
+  const fact = (label, value) => value && [h('dt', {}, label), h('dd', { cls: 'pre' }, value)];
+  openSheet(c.name,
+    h('p', { cls: 'soft' }, c.whatTheyDo),
+    h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: () => showCompanyForm(c) }, 'Edit details')),
+    h('dl', { cls: 'card facts' }, fact('Group', c.tier && groupOf(c)), fact('Priority', PRIORITIES[priorityOf(c)] || priorityOf(c)), fact('Why it fits', c.whyFit), fact('Roles to look for', c.targetRoles), fact('Place', c.location),
+      fact('Careers page', c.whereToLook && site(c.whereToLook)), fact('Openings', openingsOf(c))),
+    block('Your jobs there', rows(c.jobs.map((o) => h('li', {}, statusTag(o.status), h('div', {}, jobLink(o, o.role || 'No specific role'), o.company !== c.name && h('p', { cls: 'soft small' }, o.company))))), 'No jobs saved there yet.'),
+    block('People', rows(c.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, CONNECTIONS[p.connection] || 'Not connected'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, p.title)), link(p.linkedinUrl, 'LinkedIn')))), 'You know no one there yet. Ask Claude for someone to reach out to.'),
+    (c.notes || c.outreach || c.status) && h('section', {}, h('h2', {}, 'Notes'), h('dl', { cls: 'card facts' }, fact('Notes', c.notes), fact('Outreach', c.outreach), fact('Tracker status', c.status)),
+      (c.outreach || c.status) && h('p', { cls: 'soft small' }, 'Outreach and tracker status came from the spreadsheet in December 2026 and may be out of date. The jobs and people above are current.')));
+}
+
+const COMPANY_FORM = [
+  ['name', 'Company'], ['group', 'Group', 'group'], ['priority', 'Priority', 'priority'], ['whatTheyDo', 'What they do', 'wide'], ['whyFit', 'Why it fits you', 'long'], ['targetRoles', 'Roles to look for', 'wide'],
+  ['location', 'Place'], ['whereToLook', 'Careers page'], ['feed', 'Job feed link, if you know it'], ['checkPages', 'Check its careers page every week', 'yesno'], ['notes', 'Notes', 'long']
+];
+
+async function showCompanyForm(c) {
+  let groups = [];
+  try { groups = [...new Set((await api('/companies')).companies.filter((one) => one.tier).map(groupOf))]; } catch { /* the box still works without suggestions */ }
+  const before = { ...c, group: c?.tier ? groupOf(c) : '', priority: priorityOf(c), checkPages: c?.checkPages === false ? 'no' : 'yes' };
+  const inputs = {};
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const fields = COMPANY_FORM.filter(([name]) => !c || name !== 'name').map(([name, label, kind]) => {
+    inputs[name] = kind === 'yesno' ? h('select', { name }, ['yes', 'no'].map((v) => h('option', { value: v, selected: v === before[name] }, v === 'yes' ? 'Yes' : 'No')))
+      : kind === 'priority' ? h('select', { name }, ['', ...new Set([...Object.keys(PRIORITIES), before.priority].filter(Boolean))].map((v) => h('option', { value: v, selected: v === before.priority }, PRIORITIES[v] || v || 'Not set')))
+      : kind === 'long' ? h('textarea', { name, value: before[name] || '', maxlength: '4000' })
+        : h('input', { name, type: 'text', value: before[name] || '', required: name === 'name', list: kind === 'group' && 'groups' });
+    return h('label', { cls: ['wide', 'long'].includes(kind) && 'wide' }, label, inputs[name]);
+  });
+  const save = h('button', { cls: 'main' }, c ? 'Save details' : 'Add company');
+  const submit = async (e) => {
+    e.preventDefault();
+    // Only what changed is sent. An emptied box is left as it was, so nothing is erased by accident.
+    const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]).filter(([name, value]) => value && value !== (before[name] || '')));
+    if (body.checkPages) body.checkPages = body.checkPages === 'yes';
+    if (body.group || body.priority) {
+      const [group, priority] = [body.group || before.group, body.priority || before.priority];
+      if (!group) { problem.textContent = 'Give the group too, such as Remote.'; return; }
+      body.tier = priority ? `${priority} - ${group}` : group;
+      delete body.group;
+      delete body.priority;
+    }
+    if (!Object.keys(body).length) { problem.textContent = 'Nothing has changed.'; return; }
+    save.disabled = true;
+    problem.textContent = '';
+    if (!c || body.feed) save.textContent = 'Looking for its job feed…';
+    try {
+      const saved = await api(c ? `/companies/${encodeURIComponent(c.companyId)}` : '/companies', body);
+      if (page === 'companies') await show();
+      if (saved.guessed) { confirmFeed(saved); return; }
+      if (location.hash === `#company/${saved.companyId}`) await showCompany(saved.companyId); else location.hash = `company/${saved.companyId}`;
+      say(c ? 'Saved.' : saved.scanned ? `Added. ${count(saved.openings, 'opening')} found in its job feed.` : 'Added. It has no job feed we can read, so its careers page is checked every week.');
+    } catch (err) { problem.textContent = err.message; save.disabled = false; save.textContent = c ? 'Save details' : 'Add company'; }
+  };
+  openSheet(c ? `Edit ${c.name}` : 'Add a company',
+    h('form', { cls: 'card', onsubmit: submit }, h('div', { cls: 'form' }, fields), h('datalist', { id: 'groups' }, groups.map((t) => h('option', { value: t }))), problem, h('div', { cls: 'actions' }, save)));
+}
+
+// A feed that was found by name could belong to another company with that name.
+function confirmFeed(saved) {
+  const open = () => { location.hash = `company/${saved.companyId}`; };
+  openSheet(`Is this ${saved.company}?`,
+    h('p', {}, `${saved.company} is added. A job feed with that name has ${count(saved.openings, 'opening')}, such as:`),
+    h('ul', { cls: 'rows' }, saved.examples.map((t) => h('li', { cls: 'fact' }, h('p', {}, t.replace(' | ', ', '))))),
+    h('div', { cls: 'actions' }, h('button', { type: 'button', cls: 'main', onclick: open }, 'Yes, use it'),
+      h('button', { type: 'button', onclick: (e) => change(e.currentTarget, `/companies/${encodeURIComponent(saved.companyId)}`, { feed: 'none' }, 'Feed removed. Its careers page is checked every week instead.', open) }, 'No, another company')));
+}
+
 /* ---- Profile ---- */
 // Shows **bold** and links, added as text like everything else.
 function rich(words) {
@@ -231,9 +354,23 @@ async function profile() {
   ];
 }
 
-// One icon for each section, found by a word in its title. A section without one gets its first letter.
+// One icon for each page, section or group of companies, found by a word in its name. Without one, it gets its first letter.
 const RING = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z';
 const ICONS = [
+  [/^profile$/i, 'M3 5h18v14H3ZM8.5 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM5.5 16c.4-1.5 1.5-2 3-2s2.6.5 3 2M14.5 10h4M14.5 14h4'],
+  [/^today$/i, 'M4 6h16v14H4ZM4 10.5h16M8 3.5V7M16 3.5V7M9 15l2 2 4-3.5'],
+  [/^jobs$/i, 'M4 8h16v11H4ZM9 8V5h6v3M4 13h16'],
+  [/^people$/i, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.5 2.5-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2.3.7 3.5 2.5 3.5 5.2'],
+  [/^companies$/i, 'M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3'],
+  [/^gdol$/i, 'M3 9.5 12 4l9 5.5ZM5.5 9.5V17M10 9.5V17M14 9.5V17M18.5 9.5V17M3.5 20.5h17'],
+  [/^add job$/i, 'M12 4.5v15M4.5 12h15'],
+  [/^sign out$/i, 'M10 4H5v16h5M10 12h10.5M16.5 8l4 4-4 4'],
+  [/^all$/i, 'M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z'],
+  [/voice/i, 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6'],
+  [/watch/i, 'M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'],
+  [/remote/i, 'M3 11l9-7 9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6'],
+  [/recruit|agenc|staffing/i, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.5 2.5-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2.3.7 3.5 2.5 3.5 5.2'],
+  [/atlanta|georgia|local/i, 'M12 21c-4.500-5-7-8.300-7-11.500a7 7 0 0 1 14 0c0 3.200-2.500 6.500-7 11.500ZM12 7a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z'],
   [/contact/i, 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.5-6 8-6s8 2 8 6'],
   [/goal/i, `${RING}M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z`],
   [/work/i, 'M4 8h16v11H4ZM9 8V5h6v3M4 13h16'],
@@ -434,7 +571,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], unemployment: ['GDOL', unemployment] };
+const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], unemployment: ['GDOL', unemployment] };
 let page = 'today';
 let onScroll = null; // set by a page that follows the scrolling
 
@@ -444,8 +581,8 @@ async function show() {
   document.title = `${PAGES[page][0]} · Job search`;
   app.replaceChildren(
     h('header', { cls: 'bar' },
-      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-current': id === page && 'page' }, label))),
-      h('div', { cls: 'tools' }, h('button', { type: 'button', onclick: () => showForm() }, 'Add job'), h('button', { type: 'button', onclick: signOut }, 'Sign out'))),
+      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([id, [label]]) => h('a', { href: `#${id}`, 'aria-label': label, title: label, 'aria-current': id === page && 'page' }, iconFor(label), h('span', { cls: 'name' }, label)))),
+      h('div', { cls: 'tools' }, [['Add job', () => showForm()], ['Sign out', signOut]].map(([label, onclick]) => h('button', { type: 'button', 'aria-label': label, title: label, onclick }, iconFor(label), h('span', { cls: 'name' }, label))))),
     h('main', {}, content.filter(Boolean)));
   measure();
 }
@@ -465,6 +602,7 @@ async function route() {
   if (!data) return;
   const [name, id] = location.hash.slice(1).split('/');
   if (name === 'job' && id) { await showJob(decodeURIComponent(id)); return; }
+  if (name === 'company' && id) { await showCompany(decodeURIComponent(id)); return; }
   if (sheet.open) sheet.close();
   page = PAGES[name] ? name : 'today';
   try { await show(); window.scrollTo(0, 0); } catch (err) { say(err.message); }
@@ -496,10 +634,10 @@ async function start() {
   }
 }
 
-// Closing a job goes back to the page it was opened from, without adding to the history.
+// Closing a job or company goes back to the page it was opened from, without adding to the history.
 sheet.addEventListener('close', () => {
   document.body.append(toast);
-  if (location.hash.startsWith('#job/')) history.replaceState(null, '', `#${page}`);
+  if (/^#(job|company)\//.test(location.hash)) history.replaceState(null, '', `#${page}`);
 });
 window.addEventListener('hashchange', route);
 window.addEventListener('scroll', () => onScroll?.(), { passive: true });

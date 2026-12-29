@@ -24,6 +24,9 @@ const JOB = {
 const NEW_JOB = object(JOB, ['company', 'role']);
 const JOB_CHANGE = object(JOB);
 const NOTE = object({ summary: text, noteId: text }, ['summary', 'noteId']);
+const COMPANY = { tier: text, whatTheyDo: text, whyFit: text, location: text, targetRoles: text, whereToLook: text, notes: text, feed: text, checkPages: { type: 'boolean' } };
+const NEW_COMPANY = object({ name: text, ...COMPANY }, ['name']);
+const COMPANY_CHANGE = object(COMPANY);
 const FACT = object({ find: text, replace: text }, ['find', 'replace']);
 const FOLLOW_UP = object({
   action: { type: 'string', enum: ['set', 'done'] }, opportunityId: text, contactId: text, what: text, inWorkingDays: { type: 'integer' }
@@ -99,6 +102,9 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
     const { result, followUp, calendar } = await services.saveFollowUp({ ...validate(FOLLOW_UP, req.body || {}), createdBy: BY });
     return { result, calendar, dueAt: followUp?.dueAt };
   }));
+  api.get('/companies', answer('companies', () => services.listCompanies()));
+  api.post('/companies', answer('add company', (req) => services.saveCompany({ ...validate(NEW_COMPANY, req.body || {}), careful: true })));
+  api.post('/companies/:id', answer('change company', (req) => services.saveCompany({ ...validate(COMPANY_CHANGE, req.body || {}), companyId: req.params.id, careful: true })));
   api.get('/profile', answer('profile', () => services.getProfile()));
   api.post('/profile', answer('change profile', (req) => services.updateProfile({ edits: [validate(FACT, req.body || {})] })));
   api.get('/unemployment', answer('unemployment week', (req) => services.getUiWeek(typeof req.query.date === 'string' ? { date: req.query.date } : {})));

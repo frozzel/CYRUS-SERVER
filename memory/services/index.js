@@ -8,6 +8,7 @@ const { getUiWeek, saveUiFiling } = require('./uiWeek');
 const { saveOpportunity } = require('./opportunities');
 const { getOpportunity } = require('./jobFile');
 const { listOpportunities } = require('./jobList');
+const { listCompanies } = require('./companyList');
 const { getBriefing } = require('./briefing');
 const { getProfile, updateProfile } = require('./profile');
 const { scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany } = require('./scout');
@@ -16,4 +17,4 @@ const { mergeContacts } = require('./mergeContacts');
 const { saveFile, getFile, readSentFile } = require('./files');
 const { MemoryError } = require('./errors');
 
-module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, listOpportunities, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, mergeContacts, saveFile, getFile, readSentFile, MemoryError };
+module.exports = { findContact, logEvent, saveFollowUp, startInboxRun, finishInboxRun, missingDocuments, getUiWeek, saveUiFiling, saveOpportunity, getOpportunity, listOpportunities, listCompanies, getBriefing, getProfile, updateProfile, scanJobBoards, readPosting, checkJobs, saveFoundJobs, saveCompany, saveContact, getNetwork, mergeContacts, saveFile, getFile, readSentFile, MemoryError };

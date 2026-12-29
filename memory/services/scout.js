@@ -148,14 +148,23 @@ async function checkJobs({ jobs }) {
 }
 
 // Adds a company to the list, or changes one. Its job feed is looked for by itself.
-async function saveCompany({ name, feed, http = fetch, ...details }) {
+// careful (the dashboard): a new company can't change one that is there, a feed is only looked for by name
+// when the company is new, and a feed that is given has to work.
+async function saveCompany({ companyId, name, feed, careful, http = fetch, ...details }) {
+  if (companyId) {
+    name = (await Company.findById(companyId).select('name').lean())?.name;
+    if (!name) throw new MemoryError(`No company "${companyId}".`);
+  }
   const key = companyKey(name);
   if (!key) throw new MemoryError('Give the company name.');
   const same = (await Company.find().select('name board').lean()).filter((c) => sameCompany(companyKey(c.name), key));
-  const existing = same.find((c) => companyKey(c.name) === key) || (same.length === 1 ? same[0] : null);
-  if (!existing && same.length) throw new MemoryError(`Which one: ${same.map((c) => c.name).join(', ')}? Give the full name.`);
+  const adding = careful && !companyId;
+  const existing = companyId ? same.find((c) => c._id === companyId) : same.find((c) => companyKey(c.name) === key) || (same.length === 1 && !adding ? same[0] : null);
+  if (adding && existing) throw new MemoryError(`${existing.name} is already on the list.`);
+  if (!existing && same.length && !adding) throw new MemoryError(`Which one: ${same.map((c) => c.name).join(', ')}? Give the full name.`);
   const set = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
-  const match = feed === 'none' || (existing?.board?.token && !feed) ? null : await findFeed(name, feed, http);
+  const match = feed === 'none' || (!feed && (existing?.board?.token || (careful && existing))) ? null : await findFeed(name, feed, http);
+  if (careful && feed && feed !== 'none' && (!match || match.guessed)) throw new MemoryError('That job feed could not be read. Use a link to its page on Greenhouse, Lever, Ashby, Workable or SmartRecruiters, or leave it empty.');
   if (match) set.board = { type: match.type, token: match.token };
   const _id = existing?._id || key;
   if (!existing) await Company.create({ _id, name, ...set });
@@ -163,8 +172,8 @@ async function saveCompany({ name, feed, http = fetch, ...details }) {
   const board = feed === 'none' ? null : set.board || existing?.board;
   log.ok(existing ? 'company updated' : 'company added', { id: _id, feed: board ? board.type : 'none' });
   return {
-    saved: true, added: !existing, company: existing?.name || name, scanned: Boolean(board?.token), feed: board?.token && `${board.type}:${board.token}`,
-    ...(match && { openings: match.jobs.length, examples: match.jobs.slice(0, 5).map((j) => `${j.role} | ${j.location || 'no location'}`) }),
+    saved: true, added: !existing, companyId: _id, company: existing?.name || name, scanned: Boolean(board?.token), feed: board?.token && `${board.type}:${board.token}`,
+    ...(match && { openings: match.jobs.length, examples: match.jobs.slice(0, 5).map((j) => `${j.role} | ${j.location || 'no location'}`), ...(match.guessed && { guessed: true }) }),
     nextStep: !board?.token ? 'No job feed was found, so scan_job_boards can\'t read it. Its careers page is checked by hand once a week instead. If it has a feed, give the link.'
       : match?.guessed ? 'The feed was found by name. Make sure that the examples belong to this company; if not, save it again with feed "none".' : undefined
   };

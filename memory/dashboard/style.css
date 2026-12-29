@@ -1,4 +1,4 @@
-/* Laid out like a kitchen display: each job is a ticket, and the colour of its
+/* Laid out like a kitchen display: each job is a ticket, and the color of its
    top bar says how long it has been waiting. */
 :root {
   --bg: #e6ebed; --paper: #fff; --ink: #14232b; --soft: #52656f; --line: #ccd6da;

@@ -434,7 +434,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = { today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], profile: ['Profile', profile], unemployment: ['Unemployment', unemployment] };
+const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], unemployment: ['GDOL', unemployment] };
 let page = 'today';
 let onScroll = null; // set by a page that follows the scrolling
 

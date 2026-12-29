@@ -169,7 +169,7 @@ async function getUiWeek({ date } = {}) {
   for (const warning of week.warnings) log.warn('unemployment week', { problem: warning.slice(0, 80) });
   return {
     ...week, weekIsOver: weekEnding < easternDay(new Date()),
-    alreadyFiled: filing ? { confirmation: filing.confirmation, submittedOn: filing.submittedOn, opportunityIds: filing.opportunityIds } : null
+    alreadyFiled: filing ? { confirmation: filing.confirmation, submittedOn: filing.submittedOn, opportunityIds: filing.opportunityIds, payment: filing.payment, notes: filing.notes } : null
   };
 }
 

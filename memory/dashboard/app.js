@@ -452,6 +452,8 @@ async function unemployment() {
       h('h1', {}, `Week of ${plainDay(w.weekStart)} to ${plainDay(w.weekEnding)}`),
       h('p', { cls: 'soft' }, w.alreadyFiled ? `Filed ${plainDay(w.alreadyFiled.submittedOn)}. Confirmation ${w.alreadyFiled.confirmation}.` : `${count(w.employers, 'new employer')} on ${count(w.days, 'day')}. ${w.requirementMet ? 'That is enough to report.' : 'Georgia asks for 3 on 3 different days.'}`),
       h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: go(-7) }, 'Week before'), h('button', { type: 'button', disabled: !w.weekIsOver, onclick: go(7) }, 'Week after'))),
+    w.alreadyFiled && block('Payment request', [h('dl', { cls: 'card facts' }, [['Requested', w.alreadyFiled.payment?.submitted || 'Not recorded'], ['Confirmation', w.alreadyFiled.payment?.confirmation], ['Earnings reported', w.alreadyFiled.payment?.grossEarnings], ['Notes', w.alreadyFiled.notes]]
+      .filter(([, value]) => value).map(([label, value]) => [h('dt', {}, label), h('dd', { cls: 'pre' }, value)]))]),
     w.warnings.length > 0 && !w.alreadyFiled && h('ul', { cls: 'card warn' }, w.warnings.map((t) => h('li', {}, t))),
     block('Contacts to report', rail(w.contacts.map((c) => ticket(c.missing.length && !w.alreadyFiled ? 'waiting' : 'fresh', c.employer, c.date,
       h('h3', {}, jobLink(c, c.jobDetails)),
@@ -471,6 +473,12 @@ function openSheet(title, ...content) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
   sheet.querySelector('#sheet-title').focus();
+}
+
+// They are saved at the end of the job description, or as a note that starts with these words.
+function talkingPoints({ job, history }) {
+  const note = history.find((e) => e.aboutThisJob && /^Interview talking points:/i.test(e.summary));
+  return (note ? note.summary.replace(/^[^:]+:\s*/, '') : (job.jobDescription || '').split(/^Talking points for an interview:\s*/im)[1] || '').trim();
 }
 
 async function showJob(id) {
@@ -501,7 +509,7 @@ async function showJob(id) {
       fact('Applied', o.appliedAt && shortDay(o.appliedAt)), fact('Pay', o.pay), fact('Place', [o.location, o.workMode].filter(Boolean).join(', ')),
       fact('Resume sent', o.resume && (both(fileLink(o.resume.fileId, o.resume.version || 'Uploaded file'), link(o.resume.url, o.resume.fileId ? 'Drive link' : o.resume.version || 'Open')) || o.resume.version)),
       fact('Cover letter', both(fileLink(o.coverLetterFileId, 'Uploaded file'), link(o.coverLetterUrl, o.coverLetterFileId ? 'Drive link' : 'Open'))), fact('Posting', link(o.postingUrl, 'Open')),
-      fact('Found on', o.foundVia), fact('Address', o.employerAddress)),
+      fact('Found on', o.foundVia), fact('Address', o.employerAddress), fact('Job number', o.reqId), fact('Reported in MyUI', o.reportedToUnemployment ? 'Yes' : o.appliedAt && 'No')),
     mine.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), mine.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
     block('People', rows(file.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, p.onThisJob ? 'On this job' : 'Same company'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.phone, ...(p.emails || [])].filter(Boolean).join(' · ')), p.notes && h('p', { cls: 'pre small' }, p.notes)), link(p.linkedinUrl, 'LinkedIn'))))),
     h('section', {}, h('h2', {}, 'History'),
@@ -510,6 +518,7 @@ async function showJob(id) {
         change(e.currentTarget, `/jobs/${id}/notes`, { summary: note.value.trim(), noteId }, 'Note saved.', () => { noteId = crypto.randomUUID(); return again(); });
       } }, 'Save note'))),
       rows(file.history.map((e) => h('li', {}, h('span', { cls: 'num' }, shortDay(e.at)), h('p', {}, e.summary), link(e.link, 'Open'))))),
+    talkingPoints(file) && h('details', { cls: 'card' }, h('summary', {}, 'Interview talking points'), h('p', { cls: 'pre' }, talkingPoints(file))),
     o.jobDescription && h('details', { cls: 'card' }, h('summary', {}, 'Job description'), h('p', { cls: 'pre' }, o.jobDescription)),
     file.otherJobsThere.length > 0 && block('Other jobs there', rows(file.otherJobsThere.map((j) => h('li', {}, statusTag(j.status), h('div', {}, jobLink(j, j.role)))))));
 }

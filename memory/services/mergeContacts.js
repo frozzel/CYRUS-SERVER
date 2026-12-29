@@ -39,6 +39,7 @@ async function mergeContacts({ keep, remove, save = false, evenIfNamesDiffer = f
   for (const [event, twin] of repeats) {
     await Event.deleteOne({ _id: event._id });
     // Keeps the id of the real message, so reading it again changes nothing.
+    if (event.messageText && !twin.messageText) await Event.updateOne({ _id: twin._id }, { messageText: event.messageText });
     if (twin.source === 'manual' && event.source !== 'manual') await Event.updateOne({ _id: twin._id }, { source: event.source, sourceId: event.sourceId });
   }
   await Event.updateMany({ contactId: remove }, { contactId: keep });

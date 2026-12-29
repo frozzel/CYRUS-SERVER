@@ -51,6 +51,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 1.75rem clamp(1rem, 4vw, 2.5r
 main > * { min-width: 0; }
 .lead { display: grid; gap: .4rem; }
 section { display: grid; gap: .8rem; }
+.groups { display: grid; gap: 2.25rem; }
+.groups > * { min-width: 0; }
 
 /* Tickets */
 .rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; align-items: start; }
@@ -146,6 +148,17 @@ dialog::backdrop { background: rgb(8 16 20 / .5); }
 summary { cursor: pointer; font-weight: 600; }
 .warn { border-left: 4px solid var(--waiting); }
 .error { color: var(--late); font-weight: 600; }
+
+/* One person: the whole row opens them, and their messages read like a chat */
+.opens { position: relative; }
+.opens:hover { background: var(--tint); }
+.opens button.link { color: var(--accent); }
+.opens button.link::after { content: ""; position: absolute; inset: 0; }
+.opens a { position: relative; z-index: 1; }
+.talk { display: grid; gap: .75rem; }
+.said { display: grid; gap: .3rem; width: fit-content; max-width: 88%; padding: .7rem .9rem; border-radius: 8px; background: var(--paper); }
+.said.out { justify-self: end; background: var(--tint); }
+.happened { display: grid; gap: .1rem; padding-inline: .9rem; }
 
 .signin { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
 .signin form { width: min(23rem, 100%); background: var(--paper); border-radius: 4px 4px 8px 8px; border-top: 8px solid var(--accent); padding: 1.5rem; display: grid; gap: 1rem; }

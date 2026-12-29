@@ -95,6 +95,7 @@ async function copyText(value, done) {
 
 /* ---- Shared pieces ---- */
 const jobLink = (o, words = titleOf(o)) => (o.opportunityId ? h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `job/${o.opportunityId}`; } }, words) : words);
+const personLink = (p) => (p.contactId ? h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `person/${p.contactId}`; } }, p.name) : p.name);
 const ticket = (tone, left, right, ...body) => h('article', { cls: `ticket ${tone}` }, h('div', { cls: 'top' }, h('span', {}, left), h('span', { cls: 'num' }, right)), h('div', { cls: 'body' }, body));
 const block = (title, items, empty) => (items.length || empty) && h('section', {}, h('h2', {}, title), items.length ? items : h('p', { cls: 'empty' }, empty));
 const rail = (items) => (items.length ? [h('div', { cls: 'rail' }, items)] : []);
@@ -283,19 +284,70 @@ function jobs() {
 }
 
 /* ---- People ---- */
+let peopleSearch = '';
 function people() {
   const n = data.network;
-  const person = (p, when, note) => h('li', {}, h('span', { cls: 'num' }, when), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')), note && h('p', { cls: 'pre' }, note)), link(p.linkedinUrl, 'LinkedIn'));
+  const person = (p, when, note) => h('li', { cls: 'opens' }, h('span', { cls: 'num' }, when), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')), note && h('p', { cls: 'pre' }, note)), link(p.linkedinUrl, 'LinkedIn'));
   const ago = (days) => (days === undefined ? '' : days ? `${count(days, 'day')} ago` : 'Today');
-  return [
-    h('div', { cls: 'lead' }, h('h1', {}, 'People'), h('p', { cls: 'soft' }, `${n.totals.connected} connected and ${n.totals.pending} requests waiting. To write to someone, ask Claude for a draft.`)),
+  const groups = () => [
     block('You owe an answer', rows(n.owedAnAnswer.map((p) => person(p, shortDay(p.theyWroteOn), p.summary)))),
     block('Suggested, waiting for your yes', rows(n.suggestedNotDecided.map((p) => person(p, shortDay(p.suggestedOn), p.notes)))),
     block('Connected, no message saved yet', rows(n.connectedNotWrittenTo.map((p) => person(p, shortDay(p.connectedOn), p.lastNote || p.notes)))),
     block('Waiting for their answer', rows(n.waitingForAnswer.map((p) => person(p, ago(p.days), p.summary))), 'Nobody owes you an answer.'),
     block('Requests not accepted yet', rows(n.pendingRequests.map((p) => person(p, ago(p.days))))),
     block('Jobs where you know no one', rows(n.jobsWithNoOneInside.map((o) => h('li', {}, statusTag(o.status), h('div', {}, jobLink(o))))))
+  ].filter(Boolean);
+  const list = h('div', { cls: 'groups', 'aria-live': 'polite' });
+  let asked = 0; // a slow answer must not replace a newer one
+  let timer;
+  const draw = async () => {
+    const mine = ++asked;
+    const search = peopleSearch.trim();
+    if (search.replace(/\s/g, '').length < 2) { list.replaceChildren(...groups()); return; }
+    try {
+      const { people: found, more } = await api(`/people?${new URLSearchParams({ search })}`);
+      if (mine !== asked) return;
+      list.replaceChildren(block(`${more ? 'First ' : ''}${count(found.length, 'person', 'people')} found`, rows(found.map((p) => person(p, p.flagged ? 'Likely scam' : CONNECTIONS[p.connection] || 'Not connected', p.match))), 'No person or message matches that search.'));
+    } catch (err) { if (mine === asked) list.replaceChildren(h('p', { cls: 'error' }, err.message)); }
+  };
+  draw();
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'People'), h('p', { cls: 'soft' }, `${n.totals.connected} connected and ${n.totals.pending} requests waiting. Open a person to see your messages. To write to someone, ask Claude for a draft.`)),
+    h('div', { cls: 'filters' }, h('input', { type: 'search', placeholder: 'Name, company or words from a message', 'aria-label': 'Search people and messages', value: peopleSearch, oninput: (e) => { peopleSearch = e.target.value; clearTimeout(timer); timer = setTimeout(draw, 250); } })),
+    list
   ];
+}
+
+const CHANNEL_NAMES = { email: 'Email', linkedin: 'LinkedIn', phone: 'Phone', in_person: 'In person' };
+
+async function showPerson(id) {
+  let file;
+  try { file = await api(`/people/${encodeURIComponent(id)}`); } catch (err) { say(err.message); return; }
+  const p = file.person;
+  const again = () => showPerson(id);
+  const isTalk = (e) => ['message', 'call'].includes(e.kind) && e.direction;
+  // Read like a conversation: the oldest first. A message without its exact words shows the summary, and says so.
+  const talk = file.history.toReversed().map((e) => {
+    if (!isTalk(e)) return h('li', { cls: 'happened soft small' }, h('span', { cls: 'num' }, dayTime(e.at)), h('p', { cls: 'pre' }, e.summary), link(e.link, 'Open'));
+    return h('li', { cls: `said ${e.direction}` },
+      h('p', { cls: 'soft small' }, [e.direction === 'out' ? 'You' : p.name, e.kind === 'call' ? 'Call' : CHANNEL_NAMES[e.channel], dayTime(e.at)].filter(Boolean).join(' · ')),
+      h('p', { cls: 'pre' }, e.messageText || e.summary),
+      (e.link || (e.kind === 'message' && !e.messageText)) && h('p', { cls: 'soft small' }, both(e.kind === 'message' && !e.messageText && 'Summary, not the exact words', link(e.link, 'Open the original'))));
+  });
+  const fact = (label, value) => value && [h('dt', {}, label), h('dd', { cls: 'pre' }, value)];
+  const summaries = file.history.some((e) => e.kind === 'message' && !e.messageText);
+  openSheet(p.name,
+    h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')),
+    p.flagged && h('p', { cls: 'card warn' }, 'Marked as a likely scam.'),
+    h('dl', { cls: 'card facts' }, fact('LinkedIn', both(CONNECTIONS[p.connection] || 'Not connected', link(p.linkedinUrl, 'Open profile'))), fact('Email', (p.emails || []).join(', ')), fact('Phone', p.phone)),
+    file.openFollowUps.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), file.openFollowUps.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
+    h('section', {}, h('h2', {}, 'Messages'),
+      file.olderHistoryLeftOut && h('p', { cls: 'soft small' }, 'Only the latest 200 are shown.'),
+      talk.length ? h('ul', { cls: 'talk' }, talk) : h('p', { cls: 'empty' }, 'Nothing is saved with this person yet.'),
+      summaries && h('p', { cls: 'soft small' }, 'Some messages were saved as a summary only. Ask Claude to fill in the exact words.')),
+    file.companyOutreach.map((c) => h('details', { cls: 'card' }, h('summary', {}, `Older outreach notes for ${c.company}`), h('p', { cls: 'pre' }, c.outreach))),
+    block('Jobs', rows(file.jobs.map((o) => h('li', {}, statusTag(o.status), h('div', {}, jobLink(o)))))),
+    p.notes && h('section', {}, h('h2', {}, 'Notes'), h('p', { cls: 'card pre' }, p.notes)));
 }
 
 /* ---- Companies ---- */
@@ -359,7 +411,7 @@ async function showCompany(id) {
     h('dl', { cls: 'card facts' }, fact('Group', c.tier && groupOf(c)), fact('Priority', PRIORITIES[priorityOf(c)] || priorityOf(c)), fact('Why it fits', c.whyFit), fact('Roles to look for', c.targetRoles), fact('Place', c.location),
       fact('Careers page', c.whereToLook && site(c.whereToLook)), fact('Openings', openingsOf(c))),
     block('Your jobs there', rows(c.jobs.map((o) => h('li', {}, statusTag(o.status), h('div', {}, jobLink(o, o.role || 'No specific role'), o.company !== c.name && h('p', { cls: 'soft small' }, o.company))))), 'No jobs saved there yet.'),
-    block('People', rows(c.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, CONNECTIONS[p.connection] || 'Not connected'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, p.title)), link(p.linkedinUrl, 'LinkedIn')))), 'You know no one there yet. Ask Claude for someone to reach out to.'),
+    block('People', rows(c.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, CONNECTIONS[p.connection] || 'Not connected'), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, p.title)), link(p.linkedinUrl, 'LinkedIn')))), 'You know no one there yet. Ask Claude for someone to reach out to.'),
     (c.notes || c.outreach || c.status) && h('section', {}, h('h2', {}, 'Notes'), h('dl', { cls: 'card facts' }, fact('Notes', c.notes), fact('Outreach', c.outreach), fact('Tracker status', c.status)),
       (c.outreach || c.status) && h('p', { cls: 'soft small' }, 'Outreach and tracker status came from the spreadsheet in December 2026 and may be out of date. The jobs and people above are current.')));
 }
@@ -647,7 +699,7 @@ async function showJob(id) {
       fact('Cover letter', both(fileLink(o.coverLetterFileId, 'Uploaded file'), link(o.coverLetterUrl, o.coverLetterFileId ? 'Drive link' : 'Open'))), fact('Posting', link(o.postingUrl, 'Open')),
       fact('Found on', o.foundVia), fact('Address', o.employerAddress), fact('Job number', o.reqId), fact('Reported in MyUI', o.reportedToUnemployment ? 'Yes' : o.appliedAt && 'No')),
     mine.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), mine.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
-    block('People', rows(file.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, p.onThisJob ? 'On this job' : 'Same company'), h('div', {}, h('strong', {}, p.name), h('p', { cls: 'soft' }, [p.title, p.phone, ...(p.emails || [])].filter(Boolean).join(' · ')), p.notes && h('p', { cls: 'pre small' }, p.notes)), link(p.linkedinUrl, 'LinkedIn'))))),
+    block('People', rows(file.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, p.onThisJob ? 'On this job' : 'Same company'), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, [p.title, p.phone, ...(p.emails || [])].filter(Boolean).join(' · ')), p.notes && h('p', { cls: 'pre small' }, p.notes)), link(p.linkedinUrl, 'LinkedIn'))))),
     h('section', {}, h('h2', {}, 'History'),
       h('div', { cls: 'card' }, h('label', { for: 'note' }, 'Add a note'), note, h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: (e) => {
         if (!note.value.trim()) { note.focus(); return; }
@@ -747,6 +799,7 @@ async function route() {
   if (!data) return;
   const [name, id] = location.hash.slice(1).split('/');
   if (name === 'job' && id) { await showJob(decodeURIComponent(id)); return; }
+  if (name === 'person' && id) { await showPerson(decodeURIComponent(id)); return; }
   if (name === 'company' && id) { await showCompany(decodeURIComponent(id)); return; }
   if (sheet.open) sheet.close();
   page = PAGES[name] ? name : 'today';
@@ -779,10 +832,10 @@ async function start() {
   }
 }
 
-// Closing a job or company goes back to the page it was opened from, without adding to the history.
+// Closing a job, person or company goes back to the page it was opened from, without adding to the history.
 sheet.addEventListener('close', () => {
   document.body.append(toast);
-  if (/^#(job|company)\//.test(location.hash)) history.replaceState(null, '', `#${page}`);
+  if (/^#(job|person|company)\//.test(location.hash)) history.replaceState(null, '', `#${page}`);
 });
 window.addEventListener('hashchange', route);
 window.addEventListener('scroll', () => onScroll?.(), { passive: true });

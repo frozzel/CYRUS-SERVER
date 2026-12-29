@@ -70,7 +70,7 @@ const TOOLS = [
       }, ['name'], 'The person, if there is no contactId yet'),
       opportunityId,
       summary: text('One to three sentences in your own words, never the full message. No passwords, codes, Social Security, card or bank numbers'),
-      messageText: text('LinkedIn only: the exact message text, used to recognize it later. It is not stored'),
+      messageText: text('The exact words of the message, shown on the dashboard. Always give it for LinkedIn, where it is also used to recognize the message later. For email, give it when a person wrote it or Dennis did, without the signature and quoted replies; leave it out for automatic mail'),
       link: text('Link to the original'),
       draft: object({
         where: text('Where the reply draft is', { enum: ['gmail', 'mail', 'report'] }),
@@ -83,6 +83,13 @@ const TOOLS = [
       const { saved, draftUpdated, event, closedFollowUps } = await services.logEvent({ ...input, loggedBy });
       return { saved, draftUpdated, eventId: event.id, contactId: event.contactId, opportunityId: event.opportunityId, closedFollowUps };
     }
+  },
+  {
+    name: 'save_message_text',
+    title: 'Add the text of a saved message',
+    description: 'Add the exact words to a message that was saved earlier with only a summary, so the dashboard can show them. Get the eventId from find_contact (the _id in recentEvents), and copy the words from the original message, never from the summary. It never replaces text that is already there.',
+    inputSchema: object({ eventId: text('Id of the saved message'), messageText: text('The exact words, without a signature or quoted replies') }, ['eventId', 'messageText']),
+    run: (services, input) => services.saveMessageText(input)
   },
   {
     name: 'save_follow_up',

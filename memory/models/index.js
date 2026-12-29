@@ -67,6 +67,7 @@ const eventSchema = new Schema({
   contactId: slugRef,
   opportunityId: slugRef,
   summary: safeText(1000, { required: true }), // never the full email
+  messageText: safeText(8000), // the exact words, when they were given
   link: safeText(500),
   draft: {
     where: { type: String, enum: ['gmail', 'mail', 'report'] },

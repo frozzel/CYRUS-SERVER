@@ -102,6 +102,8 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
     const { saved } = await services.logEvent({ source: 'manual', sourceId: `dashboard-${noteId}`.slice(0, 100), at: new Date().toISOString(), kind: 'note', opportunityId: req.params.id, summary, loggedBy: BY });
     return { saved };
   }));
+  api.get('/people', answer('people search', ({ query }) => services.searchPeople({ search: typeof query.search === 'string' ? query.search : '' })));
+  api.get('/people/:id', answer('person', (req) => services.getPerson({ contactId: req.params.id })));
   api.post('/follow-ups', answer('follow-up', async (req) => {
     const { result, followUp, calendar } = await services.saveFollowUp({ ...validate(FOLLOW_UP, req.body || {}), createdBy: BY });
     return { result, calendar, dueAt: followUp?.dueAt };

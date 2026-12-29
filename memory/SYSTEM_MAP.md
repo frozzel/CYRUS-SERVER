@@ -12,7 +12,7 @@ flowchart TB
     SCH["Scheduled tasks"] --> SK["Claude skills<br/>what to do, step by step"]
     SK --> WEB["Live server<br/>POST /memory/mcp"]
     SK --> MAC["Claude desktop app<br/>mcp/stdio.js"]
-    WEB --> T["mcp/tools.js<br/>23 tools, inputs checked"]
+    WEB --> T["mcp/tools.js<br/>24 tools, inputs checked"]
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
@@ -44,7 +44,7 @@ flowchart TB
 
 The skills are saved in Claude, not in this repository.
 
-## The 23 tools
+## The 24 tools
 
 | Tool | What it does | Changes data |
 | :-- | :-- | :-- |
@@ -52,6 +52,7 @@ The skills are saved in Claude, not in this repository.
 | `save_contact` | Add or update a person and their connection status | Yes |
 | `get_network` | Who to answer, write to or decide on | No |
 | `log_event` | Save a message, call, interview, decision or note, once | Yes |
+| `save_message_text` | Add the exact words to a message saved with only a summary | Yes |
 | `save_follow_up` | Set, move, repeat or close a follow-up and its calendar event | Yes |
 | `get_profile` | Read the career profile | No |
 | `update_profile` | Correct a fact in it; the last 20 versions are kept | Yes |

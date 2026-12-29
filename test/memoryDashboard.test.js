@@ -23,7 +23,7 @@ async function withDashboard(services, run) {
 }
 
 test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
-  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/resumes', '/api/posts', '/api/activity', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/people/x', '/api/profile', '/api/companies', '/api/resumes', '/api/posts', '/api/activity', '/api/unemployment']) assert.equal((await call(path)).status, 401);
   assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
   const page = await call('/');
   assert.equal(page.status, 200);
@@ -183,4 +183,44 @@ test('dashboard: posts are checked, and only the page can change them', async ()
     assert.equal((await call('/api/posts/a', { body: { status: 'posted' }, headers: { ...headers, 'X-Dashboard': '' } })).status, 403);
   });
   assert.deepEqual(seen, [{ topic: 'A', loggedBy: 'dashboard' }, { status: 'posted', postId: 'a', loggedBy: 'dashboard' }]);
+});
+
+test('dashboard: a person opens by id', async () => {
+  const seen = [];
+  await withDashboard({ getPerson: async (input) => { seen.push(input); return { person: { contactId: 'jane-doe' }, history: [] }; } }, async ({ call, signIn }) => {
+    const headers = { cookie: (await signIn()).split(';')[0] };
+    assert.equal((await (await call('/api/people/jane-doe', { headers })).json()).person.contactId, 'jane-doe');
+  });
+  assert.deepEqual(seen, [{ contactId: 'jane-doe' }]);
+});
+
+test('dashboard: people are found by who they are and by what was said', async () => {
+  const { Contact, Event } = require('../memory/models');
+  const { searchPeople } = require('../memory/services');
+  const { excerpt } = require('../memory/services/peopleSearch');
+  assert.equal(excerpt(`${'a '.repeat(100)}rollout${' b'.repeat(100)}`, [/rollout/i]).replace(/[ab ]/g, ''), '…rollout…');
+  assert.equal(excerpt('Hi', [/x/]), undefined);
+  await assert.rejects(searchPeople({ search: ' a ' }), /at least 2/);
+
+  const real = [Contact.find, Event.find];
+  const asked = [];
+  const jane = { _id: 'jane', name: 'Jane', company: 'Toast' };
+  const sam = { _id: 'sam', name: 'Sam', company: 'Olo', flagged: true };
+  Contact.find = (query) => { asked.push(query); return { lean: async () => (query._id ? [sam].filter((c) => query._id.$in.includes(c._id)) : [jane]) }; };
+  const chain = { select: () => chain, sort: () => chain, limit: () => chain, lean: async () => [{ contactId: 'sam', summary: 'Short', messageText: 'We use Toast (POS) here' }, { contactId: 'sam', summary: 'older toast' }, { contactId: 'jane', summary: 'Asked about Toast' }] };
+  Event.find = () => chain;
+  try {
+    const { people, more } = await searchPeople({ search: 'toast (pos' });
+    assert.deepEqual(people.map((p) => [p.contactId, p.match, p.flagged]), [['jane', 'Asked about Toast', undefined], ['sam', 'We use Toast (POS) here', true]]);
+    assert.equal(more, false);
+    assert.equal(asked[0].$and.length, 2);
+    assert.match('Toast (POS)', asked[0].$and[1].$or[0].name);
+  } finally { [Contact.find, Event.find] = real; }
+
+  await withDashboard({ searchPeople: async (input) => input }, async ({ call, signIn }) => {
+    assert.equal((await call('/api/people?search=x')).status, 401);
+    const headers = { cookie: (await signIn()).split(';')[0] };
+    assert.deepEqual(await (await call('/api/people?search=jane', { headers })).json(), { search: 'jane' });
+    assert.deepEqual(await (await call('/api/people?search[$ne]=1', { headers })).json(), { search: '' });
+  });
 });

@@ -199,3 +199,38 @@ test('posts: a draft goes live once, and one that was logged before is not logge
     Object.assign(Event, { findOne: real.eventFindOne, exists: real.eventExists });
   }
 });
+
+test('the exact words of a message are kept, unless they hold a secret', async () => {
+  const { textToKeep } = require('../memory/services/events');
+  const { saveMessageText } = require('../memory/services');
+  const { Event } = require('../memory/models');
+  assert.equal(textToKeep('  Hi Dennis,\n\nThanks! '), 'Hi Dennis,\n\nThanks!');
+  assert.equal(textToKeep('My password is hunter2'), undefined);
+  assert.equal(textToKeep(undefined), undefined);
+  assert.equal(textToKeep('x'.repeat(9000)).length, 8000);
+
+  const eventId = 'a'.repeat(24);
+  await assert.rejects(saveMessageText({ eventId: 'x', messageText: 'Hi' }), /eventId/);
+  await assert.rejects(saveMessageText({ eventId, messageText: ' ' }), /exact text/);
+  await assert.rejects(saveMessageText({ eventId, messageText: 'SSN 123-45-6789' }), /Social Security/);
+  const real = Event.findById;
+  const event = { id: eventId, kind: 'message', saves: 0, save: async () => { event.saves += 1; } };
+  Event.findById = async () => event;
+  try {
+    assert.equal((await saveMessageText({ eventId, messageText: 'First' })).saved, true);
+    assert.equal((await saveMessageText({ eventId, messageText: 'Second' })).saved, false);
+  } finally { Event.findById = real; }
+  assert.deepEqual([event.messageText, event.saves], ['First', 1]);
+});
+
+test('reading a message again fills in its words, and changes nothing else', async () => {
+  const { Event } = require('../memory/models');
+  const real = Event.findOne;
+  const event = { id: 'e', source: 'gmail', summary: 'Old', save: async () => {} };
+  Event.findOne = async () => event;
+  try {
+    const again = await logEvent({ source: 'gmail', sourceId: 'x', at: '2026-12-28T15:00:00Z', kind: 'message', summary: 'New', messageText: 'Exact words' });
+    assert.equal(again.saved, false);
+  } finally { Event.findOne = real; }
+  assert.deepEqual([event.messageText, event.summary], ['Exact words', 'Old']);
+});

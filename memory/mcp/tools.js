@@ -1,6 +1,6 @@
 // The tools an AI assistant sees. Each one checks its input and calls the
 // shared logic in memory/services; no rules live here.
-const { SOURCES, CHANNELS, STATUSES, WORK_MODES } = require('../models/fields');
+const { SOURCES, CHANNELS, STATUSES, WORK_MODES, POST_STATUSES } = require('../models/fields');
 
 const text = (description, extra) => ({ type: 'string', description, ...extra });
 const count = (description) => ({ type: 'integer', description });
@@ -234,6 +234,26 @@ const TOOLS = [
       status: text('Starts with "Ready" if it can be used now, otherwise such as "Replaced by v3 on 12/28"'), url: text('Drive link to the PDF')
     }, ['name']),
     run: (services, input) => services.saveResume(input)
+  },
+  {
+    name: 'get_posts',
+    title: 'See the LinkedIn posts',
+    description: 'His LinkedIn posts: drafts waiting to be published (with their text), the published ones with their links, and the ones he decided not to use. Read it before suggesting or writing a post, so no topic is repeated, and to get the postId for save_post.',
+    readOnly: true,
+    inputSchema: object({}),
+    run: async (services) => ({ posts: (await services.listPosts()).posts.map(({ text: words, ...post }) => (post.status === 'draft' ? { ...post, text: words } : post)) })
+  },
+  {
+    name: 'save_post',
+    title: 'Save a LinkedIn post',
+    description: 'Add a LinkedIn post or change one. Without a postId it adds a new one, as a draft unless you say otherwise. Save the draft with its full text once he picks an idea. When he says it is live, save it again with the postId, status "posted" and the link. That also shows on the Activity page, so do not call log_event for it. Use "dropped" when he decides not to use it. This never publishes anything.',
+    inputSchema: object({
+      postId: text('From get_posts, to change a saved post'), topic: text('What it is about, in one line. Needed for a new post'),
+      status: text('Where it stands', { enum: POST_STATUSES }), text: text('The full post, ready to paste (up to 3,000 characters)'),
+      url: text('Link to the live post'), postedAt: text('When it went live: YYYY-MM-DD, or ISO 8601 with time zone. Default now'),
+      ideasUrl: text('Link to the ideas doc or the source'), notes: text('Why he picked it, or what is left to do. Replaces the older notes'), skill
+    }),
+    run: (services, { skill: loggedBy = 'chat', ...input }) => services.savePost({ ...input, loggedBy })
   },
   {
     name: 'start_inbox_run',

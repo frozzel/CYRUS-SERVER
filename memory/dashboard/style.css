@@ -153,7 +153,7 @@ summary { cursor: pointer; font-weight: 600; }
 #toast { position: fixed; left: 50%; bottom: 1.25rem; translate: -50% 0; max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 6px; background: var(--ink); color: var(--bg); }
 #toast:empty { display: none; }
 
-@media (max-width: 900px) { /* only the current page shows its name, so the bar stays on one row */
+@media (max-width: 1080px) { /* only the current page shows its name, so the bar stays on one row */
   .bar nav a { min-width: 44px; min-height: 44px; justify-content: center; }
   .bar nav a:not([aria-current]) .name, .bar .tools .name { display: none; }
   .bar .tools button { min-width: 44px; min-height: 44px; padding: 0; }
@@ -177,4 +177,4 @@ summary { cursor: pointer; font-weight: 600; }
   .grid td, .grid td:nth-last-child(2) { width: auto; }
   .grid td[data-label]:not(:empty)::before { display: block; font-size: .8125rem; }
 }
-@media (max-width: 388px) { .bar nav a[aria-current] .name { display: none; } } /* no room: the page's title says it */
+@media (max-width: 424px) { .bar nav a[aria-current] .name { display: none; } } /* no room: the page's title says it */

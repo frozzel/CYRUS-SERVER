@@ -5,6 +5,7 @@ const SOURCES = ['gmail', 'icloud', 'linkedin', 'manual', 'import'];
 const CHANNELS = ['email', 'linkedin', 'phone', 'application', 'in_person', 'other'];
 const WORK_MODES = ['remote', 'hybrid', 'onsite'];
 const FEED_TYPES = ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters']; // see services/jobBoards.js
+const POST_STATUSES = ['draft', 'posted', 'dropped']; // LinkedIn posts
 
 // Readable ids such as "toast-onboarding-iii".
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -56,4 +57,4 @@ const schemaOptions = {
   bufferCommands: false, autoIndex: false, autoCreate: false
 };
 
-module.exports = { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };
+module.exports = { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };

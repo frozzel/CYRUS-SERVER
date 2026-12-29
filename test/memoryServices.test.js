@@ -160,3 +160,42 @@ test('activity: only known filters and sizes are accepted', async () => {
   await assert.rejects(listActivity({ limit: 1000 }), /limit must be/);
   await assert.rejects(listActivity({ skip: NaN }), /skip/);
 });
+
+test('posts: a draft goes live once, and one that was logged before is not logged again', async () => {
+  const { Post, Event } = require('../memory/models');
+  const { savePost } = require('../memory/services');
+  const saved = new Map();
+  const events = [];
+  let logged = false;
+  const real = { save: Post.prototype.save, findById: Post.findById, exists: Post.exists, eventSave: Event.prototype.save, eventFindOne: Event.findOne, eventExists: Event.exists };
+  Post.prototype.save = async function save() { await this.validate(); saved.set(this.id, this); };
+  Object.assign(Post, { findById: async (id) => (saved.has(id) ? Post.hydrate(saved.get(id).toObject()) : null), exists: async ({ _id }) => saved.has(_id) });
+  Event.prototype.save = async function save() { events.push(this); };
+  Object.assign(Event, { findOne: async () => null, exists: async () => logged });
+  try {
+    const first = await savePost({ topic: 'Voice AI & mods', text: 'Hi' });
+    assert.deepEqual([first.postId, first.status, events.length], ['voice-ai-mods', 'draft', 0]);
+    await assert.rejects(savePost({ topic: 'Voice AI & mods' }), /already saved as "voice-ai-mods"/);
+    await assert.rejects(savePost({ topic: '' }), /Give the topic/);
+    await assert.rejects(savePost({ postId: 'gone', status: 'posted' }), /No post/);
+    await assert.rejects(savePost({ postId: 'voice-ai-mods', url: 'javascript:1' }), /web link/);
+    await assert.rejects(savePost({ postId: 'voice-ai-mods', postedAt: '2999-01-01' }), /future/);
+
+    assert.deepEqual((await savePost({ postId: 'voice-ai-mods', status: 'posted' })).missing, ['link to the post']);
+    const live = await savePost({ postId: 'voice-ai-mods', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7541231631546601472/' });
+    assert.equal(live.missing, undefined);
+    assert.ok(saved.get('voice-ai-mods').postedAt);
+    assert.deepEqual(events.map((e) => [e.kind, e.sourceId]), [['post', 'post-voice-ai-mods']]);
+
+    logged = true;
+    await savePost({ topic: 'Older', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7543401498290884610/' });
+    assert.equal(events.length, 1);
+    await savePost({ postId: 'older', status: 'dropped' });
+    assert.equal(saved.get('older').postedAt, undefined);
+  } finally {
+    Object.assign(Post, { findById: real.findById, exists: real.exists });
+    Post.prototype.save = real.save;
+    Event.prototype.save = real.eventSave;
+    Object.assign(Event, { findOne: real.eventFindOne, exists: real.eventExists });
+  }
+});

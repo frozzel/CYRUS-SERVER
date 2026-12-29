@@ -3,7 +3,7 @@
 const { Schema } = require('mongoose');
 const { connection } = require('../db');
 const log = require('../log');
-const { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
+const { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
 
 // A person.
 const contactSchema = new Schema({
@@ -188,6 +188,19 @@ const documentSchema = new Schema({
   history: { type: [new Schema({ text: String, savedAt: Date }, { _id: false })], default: undefined }
 }, schemaOptions);
 
+// A LinkedIn post he drafted, published or decided not to use.
+const postSchema = new Schema({
+  _id: slugId,
+  topic: safeText(200, { required: true }),
+  status: { type: String, enum: POST_STATUSES, default: 'draft' },
+  text: safeText(3000), // LinkedIn's own limit
+  url: safeText(500), // the live post
+  postedAt: Date,
+  ideasUrl: safeText(500), // where the idea came from
+  notes: safeText(1000),
+  loggedBy: { type: String, required: true, maxlength: 60 }
+}, schemaOptions);
+
 // The exact PDF that was sent for a job. Never replaced: a new version is a new record.
 const fileSchema = new Schema({
   _id: slugId,
@@ -211,6 +224,7 @@ const models = {
   Company: connection.model('Company', companySchema, 'companies'),
   Posting: connection.model('Posting', postingSchema, 'postings'),
   Document: connection.model('Document', documentSchema, 'documents'),
+  Post: connection.model('Post', postSchema, 'posts'),
   StoredFile: connection.model('StoredFile', fileSchema, 'files')
 };
 

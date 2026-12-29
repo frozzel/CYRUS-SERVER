@@ -12,7 +12,7 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company, StoredFile } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company, Post, StoredFile } = require('../models');
 const { saveFile, mergeContacts } = require('../services');
 const { createRouter } = require('../mcp/route');
 const { MIN_LENGTH } = require('../mcp/auth');
@@ -55,6 +55,7 @@ async function cleanUp() {
   await UiFiling.deleteOne({ _id: TEST_WEEK });
   await Posting.deleteMany({ loggedBy: TAG });
   await Company.deleteMany({ name: COMPANY });
+  await Post.deleteMany({ loggedBy: TAG });
   if (runId) await InboxRun.deleteOne({ _id: runId });
 }
 
@@ -222,6 +223,16 @@ async function cleanUp() {
       const { companiesChecked, notOnTheList } = await call('save_found_jobs', { companiesChecked: [COMPANY, 'Zz Nobody'], skill: TAG });
       expect(companiesChecked === 1 && notOnTheList.length === 1 && !await due(), 'It is still due after it was checked');
       expect((await Company.find({ name: COMPANY }).lean())[0]?.notes === 'again', 'The change was not saved');
+    });
+    await check('save_post keeps a draft, then marks it live once', async () => {
+      const { postId } = await call('save_post', { topic: `${TAG} post`, text: 'Hello', skill: TAG });
+      const draft = (await call('get_posts')).posts.find((p) => p.postId === postId);
+      expect(draft?.status === 'draft' && draft.text === 'Hello', 'The draft was not saved');
+      const live = { postId, url: 'https://www.linkedin.com/feed/update/zz', skill: TAG };
+      await call('save_post', live);
+      await call('save_post', live);
+      expect((await call('get_posts')).posts.find((p) => p.postId === postId)?.postedAt, 'It is not marked as live');
+      expect(await Event.countDocuments({ sourceId: `post-${postId}` }) === 1, 'It should show once in the activity');
     });
     await check('scan_job_boards reads the target companies', async () => {
       const scan = await call('scan_job_boards').catch((err) => { if (/no company has a job feed/i.test(err.message)) return null; throw err; });

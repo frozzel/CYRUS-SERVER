@@ -12,7 +12,7 @@ flowchart TB
     SCH["Scheduled tasks"] --> SK["Claude skills<br/>what to do, step by step"]
     SK --> WEB["Live server<br/>POST /memory/mcp"]
     SK --> MAC["Claude desktop app<br/>mcp/stdio.js"]
-    WEB --> T["mcp/tools.js<br/>21 tools, inputs checked"]
+    WEB --> T["mcp/tools.js<br/>23 tools, inputs checked"]
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
@@ -44,7 +44,7 @@ flowchart TB
 
 The skills are saved in Claude, not in this repository.
 
-## The 21 tools
+## The 23 tools
 
 | Tool | What it does | Changes data |
 | :-- | :-- | :-- |
@@ -65,6 +65,8 @@ The skills are saved in Claude, not in this repository.
 | `save_found_jobs` | Remember every job that was judged | Yes |
 | `save_company` | Add a target company and look for its job feed | Yes |
 | `save_resume_version` | Add a base resume, or change its notes | Yes |
+| `get_posts` | LinkedIn posts: drafts, live and not used | No |
+| `save_post` | Save a draft post, or mark it as live | Yes |
 | `start_inbox_run` | Start an inbox check where the last one stopped | Yes |
 | `finish_inbox_run` | Save where each source left off | Yes |
 | `get_ui_week` | One week's employer contacts for the report | No |
@@ -83,6 +85,7 @@ No tool can delete a record, send a message or submit an application.
 | `follow_ups` | Something to chase | `contacts`, `opportunities` |
 | `postings` | A job that was judged, so it never comes back | `opportunities` |
 | `documents` | The career profile and base resumes | |
+| `posts` | A LinkedIn post: draft, live or not used | |
 | `files` | The exact PDF that was sent with an application | `opportunities` |
 | `inbox_runs` | One inbox check and where it stopped | |
 | `ui_filings` | One submitted weekly report | `opportunities` |

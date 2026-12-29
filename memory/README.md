@@ -22,16 +22,18 @@ How the parts fit together: [SYSTEM_MAP.md](SYSTEM_MAP.md).
 
 `POST /memory/mcp` in `server.js`, for Claude and other assistants. It is off unless `JOB_MEMORY_KEY` is set, and refuses every call without that key (`Authorization: Bearer <key>` or `x-api-key`). Make a key of at least 32 characters with `openssl rand -hex 32`.
 
-Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `save_resume_version`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
+Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_up`, `get_profile`, `update_profile`, `get_briefing`, `get_opportunity`, `read_sent_file`, `save_opportunity`, `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs`, `save_company`, `save_resume_version`, `get_posts`, `save_post`, `start_inbox_run`, `finish_inbox_run`, `get_ui_week`, `save_ui_filing`. Test all of them with `npm run memory:check:mcp`, or the live site with `npm run memory:check:mcp -- --url https://<site>/memory/mcp`.
 
 ## Dashboard
 
-`/memory/dashboard` on this server: what to do today, every job with its history, people, the target companies, the career profile and base resumes, all activity, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
+`/memory/dashboard` on this server: what to do today, every job with its history, people, the target companies, the career profile and base resumes, LinkedIn posts, all activity, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, save a LinkedIn post or its status, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
 
 - Set `JOB_DASHBOARD_PASSWORD` (at least 14 characters). Without it, the page doesn't exist. `JOB_MEMORY_KEY` has to be set too.
 - On this computer: `npm run dev`, then open `http://localhost:8080/memory/dashboard`. It shows the real database, so changes are real.
 - Signing in lasts 30 days on that device. Changing the password signs every device out. After 8 wrong passwords, sign-in pauses for 15 minutes.
 - The resume and cover letter that were sent can be uploaded as PDFs, up to 5 MB each. They are kept in the database, a new one never replaces an older one, and `read_sent_file` gives an assistant the text. A Google Drive link works too.
+
+LinkedIn posts are only recorded here, never published. `npm run memory:posts` lists them; with `-- --load` it adds the ones in `memory/private/posts.json`.
 
 ## Claude desktop app
 

@@ -23,7 +23,7 @@ async function withDashboard(services, run) {
 }
 
 test('dashboard: nothing is readable without signing in', () => withDashboard({ getUiWeek: async () => ({ ok: true }) }, async ({ call, signIn }) => {
-  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/resumes', '/api/activity', '/api/unemployment']) assert.equal((await call(path)).status, 401);
+  for (const path of ['/api/overview', '/api/jobs/x', '/api/profile', '/api/companies', '/api/resumes', '/api/posts', '/api/activity', '/api/unemployment']) assert.equal((await call(path)).status, 401);
   assert.equal((await call('/api/jobs', { body: { company: 'A', role: 'B' } })).status, 401);
   const page = await call('/');
   assert.equal(page.status, 200);
@@ -169,4 +169,18 @@ test('dashboard: a payment request is checked before it is saved', async () => {
     assert.equal((await call('/api/unemployment/payment', { body: { ...body, confirmation: { $ne: 1 } }, headers })).status, 400);
   });
   assert.deepEqual(seen, [{ weekEnding: '2026-12-26', submitted: '12/26/2026' }]);
+});
+
+test('dashboard: posts are checked, and only the page can change them', async () => {
+  const seen = [];
+  await withDashboard({ savePost: async (input) => { seen.push(input); return { saved: true }; } }, async ({ call, signIn }) => {
+    const headers = { cookie: (await signIn()).split(';')[0] };
+    assert.equal((await call('/api/posts', { body: { topic: 'A' }, headers })).status, 200);
+    assert.equal((await call('/api/posts', { body: { text: 'No topic' }, headers })).status, 400);
+    assert.equal((await call('/api/posts/a', { body: { status: 'posted' }, headers })).status, 200);
+    assert.equal((await call('/api/posts/a', { body: { status: 'live' }, headers })).status, 400);
+    assert.equal((await call('/api/posts/a', { body: { postId: 'b' }, headers })).status, 400);
+    assert.equal((await call('/api/posts/a', { body: { status: 'posted' }, headers: { ...headers, 'X-Dashboard': '' } })).status, 403);
+  });
+  assert.deepEqual(seen, [{ topic: 'A', loggedBy: 'dashboard' }, { status: 'posted', postId: 'a', loggedBy: 'dashboard' }]);
 });

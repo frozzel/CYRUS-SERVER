@@ -8,7 +8,7 @@ const realServices = require('../services');
 const { safeMessage } = require('../services/errors');
 const { MAX_BYTES } = require('../services/files');
 const { validate } = require('../mcp/validate');
-const { STATUSES, WORK_MODES } = require('../models/fields');
+const { STATUSES, WORK_MODES, POST_STATUSES } = require('../models/fields');
 const { createSignIn, signOut, requireSignIn } = require('./session');
 
 const PAGE = path.join(__dirname, '..', 'dashboard');
@@ -28,6 +28,9 @@ const COMPANY = { tier: text, whatTheyDo: text, whyFit: text, location: text, ta
 const NEW_COMPANY = object({ name: text, ...COMPANY }, ['name']);
 const COMPANY_CHANGE = object(COMPANY);
 const PAYMENT = object({ weekEnding: text, submitted: text, confirmation: text, grossEarnings: text }, ['weekEnding']);
+const POST = { topic: text, status: { type: 'string', enum: POST_STATUSES }, text, url: text, postedAt: text, ideasUrl: text, notes: text };
+const NEW_POST = object(POST, ['topic']);
+const POST_CHANGE = object(POST);
 const FACT = object({ find: text, replace: text }, ['find', 'replace']);
 const FOLLOW_UP = object({
   action: { type: 'string', enum: ['set', 'done'] }, opportunityId: text, contactId: text, what: text, inWorkingDays: { type: 'integer' }
@@ -107,6 +110,9 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
   api.post('/companies', answer('add company', (req) => services.saveCompany({ ...validate(NEW_COMPANY, req.body || {}), careful: true })));
   api.post('/companies/:id', answer('change company', (req) => services.saveCompany({ ...validate(COMPANY_CHANGE, req.body || {}), companyId: req.params.id, careful: true })));
   api.get('/resumes', answer('resumes', () => services.listResumes()));
+  api.get('/posts', answer('posts', () => services.listPosts()));
+  api.post('/posts', answer('add post', (req) => services.savePost({ ...validate(NEW_POST, req.body || {}), loggedBy: BY })));
+  api.post('/posts/:id', answer('change post', (req) => services.savePost({ ...validate(POST_CHANGE, req.body || {}), postId: req.params.id, loggedBy: BY })));
   api.get('/activity', answer('activity', ({ query }) => services.listActivity({
     ...(typeof query.show === 'string' && query.show && { show: query.show }), ...(typeof query.search === 'string' && { search: query.search }), ...(query.skip && { skip: Number(query.skip) }), ...(query.limit && { limit: Number(query.limit) })
   })));

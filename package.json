@@ -17,6 +17,7 @@
     "memory:check:data": "node memory/scripts/check-data.js",
     "memory:boards": "node memory/scripts/find-boards.js",
     "memory:resumes": "node memory/scripts/resumes.js",
+    "memory:posts": "node memory/scripts/posts.js",
     "memory:profile": "node memory/scripts/profile.js",
     "memory:merge": "node memory/scripts/merge-contacts.js",
     "memory:check:mcp": "node memory/scripts/check-mcp.js",

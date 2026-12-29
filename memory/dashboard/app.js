@@ -89,6 +89,10 @@ async function upload(jobId, kind, file) {
 const fileLink = (id, words) => id && h('a', { href: `api/files/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, words);
 const both = (a, b) => (a && b ? [a, ' · ', b] : a || b);
 
+async function copyText(value, done) {
+  try { await navigator.clipboard.writeText(value); say(done); } catch { say('Copying is blocked here. Select the text instead.'); }
+}
+
 /* ---- Shared pieces ---- */
 const jobLink = (o, words = titleOf(o)) => (o.opportunityId ? h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `job/${o.opportunityId}`; } }, words) : words);
 const ticket = (tone, left, right, ...body) => h('article', { cls: `ticket ${tone}` }, h('div', { cls: 'top' }, h('span', {}, left), h('span', { cls: 'num' }, right)), h('div', { cls: 'body' }, body));
@@ -118,7 +122,9 @@ function headline(b) {
 }
 
 async function today() {
-  const recent = (await api('/activity?limit=5').catch(() => ({ events: [] }))).events; // the rest of the page works without it
+  // The rest of the page works without these two.
+  const [{ events: recent }, { posts: saved }] = await Promise.all([api('/activity?limit=5').catch(() => ({ events: [] })), api('/posts').catch(() => ({ posts: [] }))]);
+  const drafts = saved.filter((p) => p.status === 'draft');
   const b = data.briefing;
   const week = b.unemployment.thisWeek;
   const lastWeek = b.unemployment.lastFinishedWeek;
@@ -143,6 +149,7 @@ async function today() {
       h('div', { cls: 'actions' }, link(o.postingUrl, 'Read the posting'),
         h('button', { type: 'button', 'aria-label': `I applied: ${titleOf(o)}`, onclick: () => showForm(o, { status: 'applied', appliedAt: b.today }) }, 'I applied'),
         h('button', { type: 'button', 'aria-label': `Skip: ${titleOf(o)}`, onclick: (e) => change(e.currentTarget, `/jobs/${o.opportunityId}`, { status: 'declined' }, `Skipped ${titleOf(o)}.`) }, 'Skip')))))),
+    block('LinkedIn posts to publish', rows(drafts.map((p) => h('li', {}, h('span', { cls: 'soft' }, 'Draft'), h('div', {}, p.topic), h('button', { type: 'button', 'aria-label': `See the post: ${p.topic}`, onclick: () => { location.hash = 'posts'; } }, 'See it'))))),
     block('Missing details', rows(b.missingDetails.map((o) => h('li', {}, h('span', { cls: 'soft' }, 'Still needed'), h('div', {}, jobLink(o), h('p', { cls: 'soft' }, needed(o.missing))), h('button', { type: 'button', onclick: () => showForm(o) }, 'Fill in'))))),
     block('Coming up in the next 7 days', rows(coming.map((f) => h('li', {}, h('span', { cls: 'num' }, shortDay(f.dueAt)), h('div', {}, jobLink(f), h('p', { cls: 'soft' }, f.what)))))
       , 'No reminders in the next 7 days.'),
@@ -184,6 +191,65 @@ async function activity() {
     h('div', { cls: 'filters' }, filters, h('input', { type: 'search', placeholder: 'Company, person or words', 'aria-label': 'Search activity', value: activityView.search, oninput: (e) => { activityView.search = e.target.value.trim(); clearTimeout(typing); typing = setTimeout(again, 300); } })),
     list
   ];
+}
+
+/* ---- LinkedIn posts ---- */
+const POST_LABELS = { draft: 'Draft', posted: 'Posted', dropped: 'Not using' };
+const POST_FORM = [['topic', 'What it is about', 'wide'], ['status', 'Status', 'status'], ['postedAt', 'Day it went live', 'date'], ['url', 'Link to the live post', 'url'], ['ideasUrl', 'Link to the idea or source', 'url'],
+  ['text', 'The post, ready to paste', 'long', '3000'], ['notes', 'Notes', 'long', '1000']];
+
+async function posts() {
+  const { posts: all } = await api('/posts');
+  const having = (status) => all.filter((p) => p.status === status);
+  const [drafts, live, dropped] = ['draft', 'posted', 'dropped'].map(having);
+  const edit = (p) => h('button', { type: 'button', 'aria-label': `Edit: ${p.topic}`, onclick: () => showPostForm(p) }, 'Edit');
+  const move = (p, status, words, done) => h('button', { type: 'button', 'aria-label': `${words}: ${p.topic}`, onclick: (e) => change(e.currentTarget, `/posts/${encodeURIComponent(p.postId)}`, { status }, done) }, words);
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'LinkedIn posts'),
+      h('p', { cls: 'soft' }, `${count(drafts.length, 'draft')} to publish and ${live.length} posted.`, live[0] && ` The last one went up ${shortDay(live[0].postedAt)}.`),
+      h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: () => showPostForm() }, 'Add post'))),
+    block('To publish', rail(drafts.map((p) => ticket('waiting', 'Draft', `saved ${shortDay(p.createdAt)}`,
+      h('h3', {}, p.topic), p.notes && h('p', { cls: 'soft small pre' }, p.notes),
+      p.text ? h('details', {}, h('summary', {}, 'Read the post'), h('p', { cls: 'pre' }, p.text)) : h('p', { cls: 'soft small' }, 'The text is not saved here yet. Add it with Edit.'),
+      link(p.ideasUrl, 'Open the idea'),
+      h('div', { cls: 'actions' }, p.text && h('button', { type: 'button', 'aria-label': `Copy the text: ${p.topic}`, onclick: () => copyText(p.text, 'Copied. Paste it into LinkedIn.') }, 'Copy text'),
+        h('button', { type: 'button', 'aria-label': `I posted it: ${p.topic}`, onclick: () => showPostForm(p, { status: 'posted', postedAt: data.briefing.today }) }, 'I posted it'), edit(p), move(p, 'dropped', 'Not using', 'Moved to the ones you are not using.'))))), 'No drafts are waiting.'),
+    block('Posted', rows(live.map((p) => h('li', {}, h('span', { cls: 'num' }, shortDay(p.postedAt)),
+      h('div', {}, h('strong', {}, p.topic), p.notes && h('p', { cls: 'soft small pre' }, p.notes), !p.url && h('p', { cls: 'error small' }, 'The link to the post is missing.')),
+      h('div', { cls: 'actions' }, link(p.url, 'See it on LinkedIn'), edit(p))))), 'Nothing posted yet.'),
+    dropped.length > 0 && h('details', { cls: 'card' }, h('summary', {}, `Not using (${dropped.length})`), rows(dropped.map((p) => h('li', { cls: 'fact' }, h('div', {}, p.topic), move(p, 'draft', 'Back to drafts', 'Back in your drafts.')))))
+  ];
+}
+
+function showPostForm(p, start = {}) {
+  const before = { ...p, status: p?.status || 'draft', postedAt: p?.postedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(p.postedAt)) : '' };
+  const now = { ...before, ...start };
+  const inputs = {};
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const fields = POST_FORM.map(([name, label, kind, maxlength]) => {
+    inputs[name] = kind === 'status' ? h('select', { name }, Object.entries(POST_LABELS).map(([s, words]) => h('option', { value: s, selected: s === now.status }, words)))
+      : kind === 'long' ? h('textarea', { name, value: now[name] || '', maxlength, rows: name === 'text' ? '10' : '3' })
+        : h('input', { name, type: kind === 'wide' ? 'text' : kind, value: now[name] || '', required: name === 'topic', maxlength: kind === 'wide' && '200', max: kind === 'date' && data.briefing.today });
+    return h('label', { cls: ['wide', 'long'].includes(kind) && 'wide' }, label, inputs[name]);
+  });
+  // A link or a day means that it is live.
+  for (const name of ['url', 'postedAt']) inputs[name].addEventListener('input', () => { if (inputs[name].value) inputs.status.value = 'posted'; });
+  const save = h('button', { cls: 'main' }, p ? 'Save' : 'Add post');
+  openSheet(p ? 'Edit post' : 'Add a post',
+    h('p', { cls: 'soft' }, 'This only keeps track of the post. You publish it on LinkedIn yourself.'),
+    h('form', { cls: 'card', onsubmit: async (e) => {
+      e.preventDefault();
+      // Only what changed is sent. An emptied box is left as it was, so nothing is erased by accident.
+      const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]).filter(([name, value]) => value && (value !== (before[name] || '') || (!p && name === 'status'))));
+      if (inputs.status.value !== 'posted') delete body.postedAt; else body.status = 'posted';
+      if (!Object.keys(body).filter((name) => name !== 'status' || body.status !== before.status || !p).length) { problem.textContent = 'Nothing has changed.'; return; }
+      save.disabled = true;
+      let saved;
+      try { saved = await api(p ? `/posts/${encodeURIComponent(p.postId)}` : '/posts', body); } catch (err) { problem.textContent = /already saved as/.test(err.message) ? 'A post with that topic is already on the list.' : err.message; save.disabled = false; return; }
+      sheet.close();
+      try { await show(); say(saved.missing ? 'Saved. Add the link to the post when you have it.' : 'Saved.'); } catch { say('Saved, but the page could not be refreshed. Reload it.'); }
+    } }, h('div', { cls: 'form' }, fields), problem, h('div', { cls: 'actions' }, save)));
+  if (start.status === 'posted') inputs.url.focus();
 }
 
 /* ---- Jobs ---- */
@@ -411,6 +477,7 @@ const ICONS = [
   [/^jobs$/i, 'M4 8h16v11H4ZM9 8V5h6v3M4 13h16'],
   [/^people$/i, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.5 2.5-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2.3.7 3.5 2.5 3.5 5.2'],
   [/^companies$/i, 'M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3'],
+  [/^posts$/i, 'M4 10v4h3l8 4V6L7 10ZM7.5 14.5 9 20h2.500l-1.300-4.500M18.500 9a4 4 0 0 1 0 6'],
   [/^gdol$/i, 'M3 9.5 12 4l9 5.5ZM5.5 9.5V17M10 9.5V17M14 9.5V17M18.5 9.5V17M3.5 20.5h17'],
   [/^add job$/i, 'M12 4.5v15M4.5 12h15'],
   [/^sign out$/i, 'M10 4H5v16h5M10 12h10.5M16.5 8l4 4-4 4'],
@@ -496,7 +563,7 @@ const UI_FIELDS = [['date', 'Date of contact'], ['activity', 'Activity'], ['meth
 async function unemployment() {
   const w = await api(`/unemployment?date=${weekShown || data.briefing.today}`);
   const go = (n) => () => { weekShown = addDays(w.weekEnding, n); show(); };
-  const copy = async (value) => { try { await navigator.clipboard.writeText(value); say(`Copied: ${value}`); } catch { say('Copying is blocked here. Select the text instead.'); } };
+  const copy = (value) => copyText(value, `Copied: ${value}`);
   return [
     h('div', { cls: 'lead' },
       h('h1', {}, `Week of ${plainDay(w.weekStart)} to ${plainDay(w.weekEnding)}`),
@@ -649,7 +716,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], unemployment: ['GDOL', unemployment], activity: ['Activity', activity, 'today'] }; // the third one: opened from that page, not from the bar
+const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], posts: ['Posts', posts], unemployment: ['GDOL', unemployment], activity: ['Activity', activity, 'today'] }; // the third one: opened from that page, not from the bar
 let page = 'today';
 let onScroll = null; // set by a page that follows the scrolling
 

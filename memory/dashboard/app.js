@@ -42,7 +42,7 @@ const dayTime = eastern({ weekday: 'short', month: 'short', day: 'numeric', hour
 const plainDay = (day, format = shortDay) => format(`${day}T17:00:00Z`);
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const titleOf = (o) => [o.role || o.person, o.company].filter(Boolean).join(', ') || 'General';
+const titleOf = (o) => `${o.track === 'client' ? 'Client outreach: ' : ''}${[o.role || o.person, o.company].filter(Boolean).join(', ') || 'General'}`;
 const withPerson = (o) => o.role && o.person && h('p', { cls: 'soft small' }, o.person);
 const needed = (missing) => missing.join(', ').replace('how he found', 'how you found');
 
@@ -285,8 +285,11 @@ function jobs() {
 
 /* ---- People ---- */
 let peopleSearch = '';
+let peopleTrack = 'job';
+const TRACK_NAMES = { job: 'Job search', client: 'Client outreach' };
 function people() {
-  const n = data.network;
+  const networkOf = { job: data.network, client: data.clients };
+  let n = networkOf[peopleTrack];
   const person = (p, when, note) => h('li', { cls: 'opens' }, h('span', { cls: 'num' }, when), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')), note && h('p', { cls: 'pre' }, note)), link(p.linkedinUrl, 'LinkedIn'));
   const ago = (days) => (days === undefined ? '' : days ? `${count(days, 'day')} ago` : 'Today');
   const groups = () => [
@@ -307,13 +310,20 @@ function people() {
     try {
       const { people: found, more } = await api(`/people?${new URLSearchParams({ search })}`);
       if (mine !== asked) return;
-      list.replaceChildren(block(`${more ? 'First ' : ''}${count(found.length, 'person', 'people')} found`, rows(found.map((p) => person(p, p.flagged ? 'Likely scam' : CONNECTIONS[p.connection] || 'Not connected', p.match))), 'No person or message matches that search.'));
+      list.replaceChildren(block(`${more ? 'First ' : ''}${count(found.length, 'person', 'people')} found`, rows(found.map((p) => person(p, [p.flagged ? 'Likely scam' : CONNECTIONS[p.connection] || 'Not connected', p.track === 'client' && 'Client'].filter(Boolean).join(' · '), p.match))), 'No person or message matches that search.'));
     } catch (err) { if (mine === asked) list.replaceChildren(h('p', { cls: 'error' }, err.message)); }
   };
   draw();
+  const totals = h('p', { cls: 'soft' });
+  const describe = () => { totals.textContent = `${n.totals.connected} connected and ${n.totals.pending} requests waiting. Open a person to see your messages. To write to someone, ask Claude for a draft.`; };
+  describe();
+  const tracks = Object.entries(TRACK_NAMES).map(([track, label]) => h('button', {
+    type: 'button', 'aria-pressed': String(peopleTrack === track),
+    onclick: (e) => { peopleTrack = track; n = networkOf[track]; tracks.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); describe(); draw(); }
+  }, `${label} (${networkOf[track].totals.people})`));
   return [
-    h('div', { cls: 'lead' }, h('h1', {}, 'People'), h('p', { cls: 'soft' }, `${n.totals.connected} connected and ${n.totals.pending} requests waiting. Open a person to see your messages. To write to someone, ask Claude for a draft.`)),
-    h('div', { cls: 'filters' }, h('input', { type: 'search', placeholder: 'Name, company or words from a message', 'aria-label': 'Search people and messages', value: peopleSearch, oninput: (e) => { peopleSearch = e.target.value; clearTimeout(timer); timer = setTimeout(draw, 250); } })),
+    h('div', { cls: 'lead' }, h('h1', {}, 'People'), totals),
+    h('div', { cls: 'filters' }, tracks, h('input', { type: 'search', placeholder: 'Name, company or words from a message', 'aria-label': 'Search people and messages', value: peopleSearch, oninput: (e) => { peopleSearch = e.target.value; clearTimeout(timer); timer = setTimeout(draw, 250); } })),
     list
   ];
 }
@@ -339,7 +349,7 @@ async function showPerson(id) {
   openSheet(p.name,
     h('p', { cls: 'soft' }, [p.title, p.company].filter(Boolean).join(', ')),
     p.flagged && h('p', { cls: 'card warn' }, 'Marked as a likely scam.'),
-    h('dl', { cls: 'card facts' }, fact('LinkedIn', both(CONNECTIONS[p.connection] || 'Not connected', link(p.linkedinUrl, 'Open profile'))), fact('Email', (p.emails || []).join(', ')), fact('Phone', p.phone)),
+    h('dl', { cls: 'card facts' }, p.track === 'client' && fact('List', TRACK_NAMES.client), fact('LinkedIn', both(CONNECTIONS[p.connection] || 'Not connected', link(p.linkedinUrl, 'Open profile'))), fact('Email', (p.emails || []).join(', ')), fact('Phone', p.phone)),
     file.openFollowUps.length > 0 && h('section', {}, h('h2', {}, 'Reminders'), file.openFollowUps.map((f) => h('div', { cls: 'card' }, h('p', { cls: 'num' }, shortDay(f.dueAt)), h('p', {}, f.what), followUpActions(f, again)))),
     h('section', {}, h('h2', {}, 'Messages'),
       file.olderHistoryLeftOut && h('p', { cls: 'soft small' }, 'Only the latest 200 are shown.'),

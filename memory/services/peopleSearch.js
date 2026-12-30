@@ -38,7 +38,7 @@ async function searchPeople({ search } = {}) {
     people: found.slice(0, MOST).map((c) => {
       const e = said.get(c._id);
       const match = e ? excerpt(e.messageText, patterns) || excerpt(e.summary, patterns) : excerpt(c.notes, patterns);
-      return { contactId: c._id, name: c.name, title: c.title, company: c.company, linkedinUrl: c.linkedinUrl, connection: c.connection, lastContactAt: c.lastContactAt, ...(match && { match }), ...(c.flagged && { flagged: true }) };
+      return { contactId: c._id, name: c.name, title: c.title, company: c.company, linkedinUrl: c.linkedinUrl, connection: c.connection, lastContactAt: c.lastContactAt, ...(match && { match }), ...(c.track === 'client' && { track: 'client' }), ...(c.flagged && { flagged: true }) };
     }),
     more: found.length > MOST
   };

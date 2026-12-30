@@ -52,3 +52,19 @@ test('network: a name that LinkedIn shortens is still the same person', () => {
   assert.ok(isRepeat(sent, { ...sent, summary: 'other words' }));
   assert.ok(!isRepeat(sent, { ...sent, direction: 'in' }) && !isRepeat(sent, { ...sent, at: new Date(+at + 3600e3), summary: 'b' }));
 });
+
+test('network: job contacts and client contacts never mix', async () => {
+  const now = new Date('2026-12-30T17:00:00Z');
+  const contacts = [
+    { _id: 'before', name: 'Before', company: 'Olo', connection: 'suggested' }, // saved before tracks existed
+    { _id: 'job', name: 'Job', company: 'PAR', connection: 'pending', track: 'job' },
+    { _id: 'agency', name: 'Agency', company: 'Studio', connection: 'suggested', track: 'client' }
+  ];
+  const records = { contacts, now, events: [], followUps: [], jobs: [{ _id: 'home', company: 'Home Depot', status: 'applied' }], companies: [{ name: 'Vox AI' }] };
+  const job = buildNetwork(records);
+  assert.deepEqual([job.suggestedNotDecided.map((p) => p.contactId), job.pendingRequests.map((p) => p.contactId), job.totals.people], [['before'], ['job'], 2]);
+  const client = buildNetwork({ ...records, track: 'client' });
+  assert.deepEqual([client.suggestedNotDecided.map((p) => p.contactId), client.totals.people], [['agency'], 1]);
+  assert.deepEqual([client.jobsWithNoOneInside, client.targetsWithNoOne], [[], []]);
+  await assert.rejects(saveContact({ name: 'X', track: 'client', opportunityId: 'y' }), /belong to a job/);
+});

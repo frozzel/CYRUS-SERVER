@@ -141,6 +141,13 @@ async function cleanUp() {
       const after = await call('get_network');
       expect(after.waitingForAnswer.some((p) => p.contactId === id) && !after.connectedNotWrittenTo.some((p) => p.contactId === id), 'It did not notice the message');
     });
+    await check('client outreach stays out of the job search', async () => {
+      const person = { name: 'Zz Mcp Client', company: COMPANY, skill: TAG };
+      const { contactId: id, track } = await call('save_contact', { ...person, track: 'client', connection: 'suggested', message: 'A draft' });
+      expect(track === 'client', 'Not saved as a client contact');
+      expect((await call('get_network', { track: 'client' })).suggestedNotDecided.some((p) => p.contactId === id), 'Not in the client list');
+      expect(!(await call('get_network')).suggestedNotDecided.some((p) => p.contactId === id), 'It leaked into the job search');
+    });
     await check('get_opportunity brings back everything about a job', async () => {
       const file = await call('get_opportunity', { opportunityId: appliedJob });
       expect(file.found && file.job.resume.url === 'https://example.com/r' && file.job.jobDescription === 'x', 'The resume or job description is missing');

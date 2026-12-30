@@ -3,7 +3,7 @@
 const { Schema } = require('mongoose');
 const { connection } = require('../db');
 const log = require('../log');
-const { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
+const { TRACKS, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
 
 // A person.
 const contactSchema = new Schema({
@@ -14,6 +14,7 @@ const contactSchema = new Schema({
   emails: [{ type: String, lowercase: true, trim: true, match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Not a valid email address'] }],
   phone: safeText(40),
   linkedinUrl: safeText(300),
+  track: { type: String, enum: TRACKS, default: 'job' }, // people saved before this field have none: they are job contacts
   connection: { type: String, enum: ['none', 'suggested', 'pending', 'connected'], default: 'none' },
   requestedAt: Date, // when the connection request went out
   connectedAt: Date,

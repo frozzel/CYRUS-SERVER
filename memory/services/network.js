@@ -1,5 +1,6 @@
 // People and the state of each connection: adding, correcting, and who to write to next.
 const { Contact, Opportunity, Event, FollowUp, Company } = require('../models');
+const { TRACKS } = require('../models/fields');
 const log = require('../log');
 const { easternDay } = require('./dates');
 const { ensureContact } = require('./contacts');
@@ -18,8 +19,11 @@ function addNote(notes, note, day) {
   return lines.join('\n');
 }
 
+const trackOf = (c) => c?.track || 'job';
+
 // Adds a person, or changes one. Only the fields that are given change.
-async function saveContact({ contactId, name, email, note, message, connection, opportunityId, loggedBy, ...fields }) {
+async function saveContact({ contactId, name, email, note, message, connection, track, opportunityId, loggedBy, ...fields }) {
+  if (opportunityId && track === 'client') throw new MemoryError('A client contact can\'t belong to a job.');
   if (opportunityId && !await Opportunity.exists({ _id: opportunityId })) throw new MemoryError(`No opportunity "${opportunityId}".`);
   const startedAt = new Date();
   let contact;
@@ -29,10 +33,13 @@ async function saveContact({ contactId, name, email, note, message, connection, 
   } else {
     if (!name) throw new MemoryError('Give a contactId, or the name of a new person.');
     // A bad value must not leave a half-finished person behind.
-    await new Contact({ _id: 'new', name, connection, ...fields, ...(email && { emails: [email] }) }).validate();
+    await new Contact({ _id: 'new', name, connection, track, ...fields, ...(email && { emails: [email] }) }).validate();
     contact = await ensureContact({ name, email, ...fields });
   }
   const added = contact.createdAt >= startedAt;
+  // Finding clients must never quietly take over someone from the job search, or the other way round.
+  if (!contactId && !added && track && track !== trackOf(contact)) throw new MemoryError(`${contact.name} (${contact.id}) is already saved as a ${trackOf(contact)} contact. Leave them there, or give the contactId to move them.`);
+  if (track) contact.track = track;
   const before = contact.connection || 'none';
 
   for (const [field, value] of Object.entries({ ...fields, ...(contactId && name && { name }) })) if (value !== undefined) contact[field] = value;
@@ -58,14 +65,15 @@ async function saveContact({ contactId, name, email, note, message, connection, 
   }
   log.ok(added ? 'contact added' : 'contact updated', { id: contact.id, connection: contact.connection });
   return {
-    saved: true, added, contactId: contact.id, name: contact.name, company: contact.company, title: contact.title, connection: contact.connection,
+    saved: true, added, contactId: contact.id, name: contact.name, company: contact.company, title: contact.title, track: trackOf(contact), connection: contact.connection,
     ...(changed && connection === 'connected' && { nextStep: 'Draft a short thank-you for Dennis to send, while it is fresh.' })
   };
 }
 
 // Works on plain records, so it can be tested without a database.
-function buildNetwork({ contacts, events, followUps, jobs, companies, now }) {
-  const people = contacts.filter((c) => !c.flagged);
+// One track at a time, so the job search and client outreach never mix.
+function buildNetwork({ contacts, events, followUps, jobs, companies, now, track = 'job' }) {
+  const people = contacts.filter((c) => !c.flagged && trackOf(c) === track);
   const show = (c, extra) => ({ contactId: c._id, name: c.name, title: c.title, company: c.company, linkedinUrl: c.linkedinUrl, ...extra });
   const daysSince = (date) => (date ? Math.floor((now - date) / DAY) : undefined);
   const followUpFor = (id) => followUps.find((f) => f.contactId === id)?.dueAt;
@@ -85,19 +93,22 @@ function buildNetwork({ contacts, events, followUps, jobs, companies, now }) {
   const pending = people.filter((c) => c.connection === 'pending').map((c) => show(c, { requestedOn: c.requestedAt, days: daysSince(c.requestedAt) }));
   const suggested = people.filter((c) => c.connection === 'suggested').map((c) => show(c, { suggestedOn: c.createdAt, notes: c.notes }));
   const knows = (company) => people.some((c) => c.connection !== 'suggested' && sameEmployer(company)?.test(c.company || ''));
+  const forJobs = track === 'job';
   return {
+    track,
     owedAnAnswer: owed,
     suggestedNotDecided: suggested,
     connectedNotWrittenTo: writeTo,
     waitingForAnswer: waiting,
     pendingRequests: pending,
-    jobsWithNoOneInside: jobs.filter((o) => OPEN.includes(o.status) && sameEmployer(o.company) && !knows(o.company)).map((o) => ({ opportunityId: o._id, company: o.company, role: o.role, status: o.status })),
-    targetsWithNoOne: companies.filter((c) => sameEmployer(c.name) && !knows(c.name)).sort((a, b) => String(a.tier || '9').localeCompare(String(b.tier || '9'))).map((c) => ({ company: c.name, tier: c.tier })),
+    jobsWithNoOneInside: jobs.filter((o) => forJobs && OPEN.includes(o.status) && sameEmployer(o.company) && !knows(o.company)).map((o) => ({ opportunityId: o._id, company: o.company, role: o.role, status: o.status })),
+    targetsWithNoOne: companies.filter((c) => forJobs && sameEmployer(c.name) && !knows(c.name)).sort((a, b) => String(a.tier || '9').localeCompare(String(b.tier || '9'))).map((c) => ({ company: c.name, tier: c.tier })),
     totals: { people: people.length, connected: people.filter((c) => c.connection === 'connected').length, pending: pending.length, suggested: suggested.length }
   };
 }
 
-async function getNetwork() {
+async function getNetwork({ track = 'job' } = {}) {
+  if (!TRACKS.includes(track)) throw new MemoryError(`track must be one of: ${TRACKS.join(', ')}.`);
   const [contacts, events, followUps, jobs, companies] = await Promise.all([
     Contact.find().lean(),
     Event.find({ contactId: { $exists: true } }).select('at kind direction triage contactId summary').lean(),
@@ -105,8 +116,8 @@ async function getNetwork() {
     Opportunity.find().select('company role status').lean(),
     Company.find().select('name tier').lean()
   ]);
-  const network = buildNetwork({ contacts, events, followUps, jobs, companies, now: new Date() });
-  log.ok('network ready', { ...network.totals, notWrittenTo: network.connectedNotWrittenTo.length, noOneInside: network.jobsWithNoOneInside.length });
+  const network = buildNetwork({ contacts, events, followUps, jobs, companies, now: new Date(), track });
+  log.ok('network ready', { track, ...network.totals, notWrittenTo: network.connectedNotWrittenTo.length, noOneInside: network.jobsWithNoOneInside.length });
   return network;
 }
 

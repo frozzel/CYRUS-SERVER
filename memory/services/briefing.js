@@ -22,7 +22,7 @@ function buildBriefing({ jobs, contacts, events, followUps, now, days }) {
   const about = ({ opportunityId, contactId }) => {
     const job = jobOf.get(opportunityId);
     const person = contactOf.get(contactId);
-    return { opportunityId, contactId, company: job?.company || person?.company, role: job?.role, person: person?.name };
+    return { opportunityId, contactId, company: job?.company || person?.company, role: job?.role, person: person?.name, ...(person?.track === 'client' && { track: 'client' }) };
   };
 
   const open = [...followUps].sort((a, b) => a.dueAt - b.dueAt)
@@ -84,7 +84,7 @@ async function getBriefing({ days = 7 } = {}) {
   const now = new Date();
   const [jobs, contacts, events, followUps, run, missing, thisWeek, lastWeek] = await Promise.all([
     Opportunity.find().select('company via role status appliedAt firstContactAt contactIds pay location postingUrl statusNote createdAt').lean(),
-    Contact.find().select('name company flagged emails phone connection').lean(),
+    Contact.find().select('name company flagged emails phone connection track').lean(),
     Event.find().select('at kind direction triage contactId opportunityId summary link draft').lean(),
     FollowUp.find({ status: 'open' }).lean(),
     InboxRun.findOne({ status: { $ne: 'running' } }).sort({ startedAt: -1 }).lean(),

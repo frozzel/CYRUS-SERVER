@@ -37,6 +37,7 @@ flowchart TB
 | Tailor resumes and cover letters | `job-documents` | Chat | `get_profile`, `get_opportunity` |
 | Find new openings | `job-scout` | Schedule or chat | `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs` |
 | Suggest people to meet, draft notes | `job-networking` | Schedule or chat | `get_network`, `find_contact`, `save_contact` |
+| Find freelance clients, draft notes | `client-outreach` | Schedule or chat | `get_network` and `save_contact` with `track: "client"` |
 | Keep GitHub, LinkedIn and Indeed in line with the facts | `job-profiles` | Chat | `get_profile`, `update_profile` |
 | Weekly work search report | `job-search` | Chat | `get_ui_week`, `save_ui_filing` |
 | See everything on one screen, change a status, add a job or target company, correct a profile fact | None | Browser | The same services, through `api/` |

@@ -72,8 +72,8 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
   api.post('/sign-out', signOut);
   api.use(requireSignIn);
   api.get('/overview', answer('overview', async () => {
-    const [briefing, jobs, network] = await Promise.all([services.getBriefing({ days: 30 }), services.listOpportunities(), services.getNetwork()]);
-    return { briefing, jobs, network, statuses: STATUSES };
+    const [briefing, jobs, network, clients] = await Promise.all([services.getBriefing({ days: 30 }), services.listOpportunities(), services.getNetwork(), services.getNetwork({ track: 'client' })]);
+    return { briefing, jobs, network, clients, statuses: STATUSES };
   }));
   api.get('/jobs/:id', answer('job', (req) => services.getOpportunity({ opportunityId: req.params.id })));
   api.post('/jobs', answer('add job', (req) => services.saveOpportunity({ ...validate(NEW_JOB, req.body || {}), loggedBy: BY })));

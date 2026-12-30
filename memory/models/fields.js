@@ -57,4 +57,7 @@ const schemaOptions = {
   bufferCommands: false, autoIndex: false, autoCreate: false
 };
 
-module.exports = { STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };
+// Why he knows someone: the job search, or finding clients for Cyrus Group. Nobody is in both.
+const TRACKS = ['job', 'client'];
+
+module.exports = { TRACKS, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };

@@ -50,8 +50,8 @@ if (process.env.PHONE_ENABLED === 'true') {
   // The calls page, at /phone. Same password as the job dashboard, separate sign-in
   if (process.env.JOB_DASHBOARD_PASSWORD) app.use('/phone', require('./phone/board.js').createRouter());
 }
-// MCP endpoint — open CORS so any agent builder can connect
-app.use('/mcp', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), mcpRouter);
+// HubSpot MCP endpoint: off unless HUBSPOT_MCP_ENABLED=true, and it needs x-admin-key (routes/mcp.js)
+app.use('/mcp', mcpRouter);
 // Job search memory (memory/README.md): its own key and database. Off unless JOB_MEMORY_KEY is set
 if (process.env.JOB_MEMORY_KEY) {
   app.use('/memory/mcp', require('./memory/mcp/route.js').createRouter());

@@ -137,8 +137,8 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | POST | `/api/avatar/talk` | Chat turn: reply text, speech audio and visemes |
 | POST | `/api/avatar/talk2` | Intro greeting with speech |
 | POST | `/api/avatar/speech-to-text` | Upload audio, get a transcript |
-| POST | `/api/hubspot/search-contact` · `/create-lead` · `/create-ticket` | HubSpot actions |
-| GET/POST | `/mcp` | MCP endpoint for AI agents |
+| POST | `/api/hubspot/search-contact` · `/create-lead` · `/create-ticket` | HubSpot actions; needs `x-admin-key` |
+| GET/POST | `/mcp` | MCP endpoint for AI agents. Off unless `HUBSPOT_MCP_ENABLED=true`; needs `x-admin-key` |
 | POST | `/api/chatgpt/generate-response` | Meta-Verse VR demo chat: `{ userMessage }` in, `{ reply }` out (stateless) |
 | POST | `/api/demo/talk` | Ordering demo: chat turn with tool calls, reply, speech, visemes and the current order |
 | POST | `/api/demo/talk2` | Ordering demo greeting |
@@ -161,7 +161,7 @@ npm install
 npm run dev            # http://localhost:8080
 ```
 
-Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN`, `HUBSPOT_OWNER_ID`, `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`.
+Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN`, `HUBSPOT_OWNER_ID`, `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`. For the HubSpot routes and the test email: `ADMIN_API_KEY` (16 characters or more; without it they stay locked).
 
 Square (optional): `POS_PROVIDER=square`, `SQUARE_ACCESS_TOKEN`, `SQUARE_ENVIRONMENT=sandbox`, `SQUARE_LOCATION_ID`, `POS_AUTOPAY_SANDBOX`, `DEMO_SHOW_POS_CALLS`, `DEMO_SQUARE_LIVE_PRICING`. Local testing only: `SQUARE_ROUTES_ENABLED`, `ADMIN_API_KEY`.
 

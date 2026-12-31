@@ -3,8 +3,14 @@ const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { ListToolsRequestSchema, CallToolRequestSchema } = require('@modelcontextprotocol/sdk/types.js');
 const hubspot = require('../services/hubspot');
+const requireAdminKey = require('../middleware/requireAdminKey');
 
 const router = express.Router();
+
+// Off unless HUBSPOT_MCP_ENABLED=true, and then only with the x-admin-key header.
+// HubSpot's own MCP server (mcp.hubspot.com) does this job now.
+router.use((req, res, next) => (process.env.HUBSPOT_MCP_ENABLED === 'true' ? next() : res.status(404).json({ error: 'Not found.' })));
+router.use(requireAdminKey);
 
 // Build a fresh MCP Server with all tools registered
 function buildMcpServer() {

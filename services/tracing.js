@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 
 let api = null; // { tracing, provider } once started
+let failures = 0; // times Langfuse refused or could not be reached
 
 /* ---- Personal details stay on this server ---- */
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -32,6 +33,16 @@ function mask(value, name) {
 const sessionOf = (id) => (id ? crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 16) : undefined);
 
 /* ---- Starting and stopping ---- */
+// Failed uploads are silent by default, so an empty project would go unnoticed.
+function reportFailures() {
+  const { diag, DiagLogLevel } = require('@opentelemetry/api');
+  const quiet = () => {};
+  diag.setLogger({
+    error: (...args) => { failures += 1; if (failures === 1 || failures % 100 === 0) console.error(`Langfuse did not accept the traces (${failures} so far). Check the three LANGFUSE_ settings.`, String(args[0]).slice(0, 300)); },
+    warn: quiet, info: quiet, debug: quiet, verbose: quiet
+  }, { logLevel: DiagLogLevel.ERROR, suppressOverrideMessage: true });
+}
+
 function start({ env = process.env, processor, environment } = {}) {
   if (api) return true;
   if (!processor && !(env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY)) return false;
@@ -39,6 +50,7 @@ function start({ env = process.env, processor, environment } = {}) {
     const tracing = require('@langfuse/tracing');
     const { NodeTracerProvider } = require('@opentelemetry/sdk-trace-node');
     const { LangfuseSpanProcessor } = require('@langfuse/otel');
+    reportFailures();
     const provider = new NodeTracerProvider({ spanProcessors: [processor || new LangfuseSpanProcessor({
       publicKey: env.LANGFUSE_PUBLIC_KEY, secretKey: env.LANGFUSE_SECRET_KEY, baseUrl: env.LANGFUSE_BASE_URL,
       environment: environment || env.LANGFUSE_TRACING_ENVIRONMENT || (env.NODE_ENV === 'production' ? 'production' : 'local'),
@@ -61,7 +73,7 @@ async function stop() {
   if (!api) return;
   const { provider, tracing } = api;
   api = null;
-  try { await provider.shutdown(); } catch (err) { console.error('Langfuse tracing could not finish:', err.message); }
+  try { await provider.shutdown(); } catch (err) { failures += 1; console.error('Langfuse did not accept the traces:', err.message, '- check the three LANGFUSE_ settings.'); }
   tracing.setLangfuseTracerProvider(null);
 }
 
@@ -89,4 +101,4 @@ function startTurn({ question, conversationsId, name, model, tags }) {
   };
 }
 
-module.exports = { start, stop, startTurn, mask, sessionOf };
+module.exports = { failures: () => failures, start, stop, startTurn, mask, sessionOf };

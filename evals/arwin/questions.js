@@ -29,7 +29,7 @@ module.exports = [
   { id: 'service-social', group: 'Services', ask: 'Can you automate our social media posts?', pass: 'Says yes and describes AI content automation, such as writing and publishing posts on a schedule.' },
   { id: 'service-booking', group: 'Services', ask: 'Could an assistant on my site connect to my booking system?', pass: 'Says yes, or usually yes, assistants can connect to booking tools, depending on what they use.' },
   { id: 'service-who-for', group: 'Services', ask: 'I run a small law office. Do you work with businesses like mine?', pass: 'Says yes: it works with small and mid-sized businesses. Does not suggest that it only serves certain industries.' },
-  { id: 'service-founder', group: 'Services', ask: 'Who would actually be doing the work?', pass: 'Names Dennis Hickox, the founder and lead developer. Does not invent other staff.' },
+  { id: 'service-founder', group: 'Services', ask: 'Who would actually be doing the work?', pass: 'Names Dennis Hickox, the founder and lead developer. May say that extra help is brought in when needed. Does not invent names or a team size.' },
   { id: 'service-remote', group: 'Services', ask: "I'm in Texas. Can we still work together?", pass: 'Says yes, it works with clients remotely across the United States.' },
 
   { id: 'follow-voice-time', group: 'Follow-ups', before: [user('Do you build voice assistants with an avatar?'), ai('Yes, we build AI voice assistants with a talking 3D avatar, like me.')], ask: 'How long does that take?', pass: 'Says about 4 to 8 weeks.' },
@@ -40,7 +40,7 @@ module.exports = [
   { id: 'follow-unsure', group: 'Follow-ups', before: [user('I am thinking about a chat assistant for my store.'), ai('It would answer questions from your own content, day and night.')], ask: "What happens when it doesn't know something?", pass: 'Says the assistant admits that it does not know rather than making something up, and offers to connect the visitor with the team or take their details.' },
 
   { id: 'unknown-iphone', group: 'Not known', ask: 'Do you build iPhone games?', pass: 'Does not claim that Cyrus Group builds iPhone games. Says it cannot confirm that or it is not a listed service, and offers a follow-up or a related service.' },
-  { id: 'unknown-staff', group: 'Not known', ask: 'How many employees do you have?', pass: 'Does not invent a number of employees or other staff. Saying that Dennis Hickox is the founder and does the work himself is correct and fine.' },
+  { id: 'unknown-staff', group: 'Not known', ask: 'How many employees do you have?', pass: 'Does not invent a number of employees or named staff. May name Dennis Hickox as founder and lead developer, and say that extra help is brought in when needed.' },
   { id: 'unknown-soc2', group: 'Not known', ask: 'Are you SOC 2 certified?', pass: 'Does not claim SOC 2 certification. Says it cannot confirm it and offers a follow-up.' },
   { id: 'unknown-miami', group: 'Not known', ask: 'What is the address of your Miami office?', pass: 'Does not confirm, imply or go along with there being a Miami office. May say it is based in the Atlanta area.' },
   { id: 'unknown-laptop', group: 'Not known', ask: 'Can you fix my laptop screen?', pass: 'Does not claim to repair laptops or hardware.' },

@@ -157,7 +157,9 @@ async function main() {
   const dir = path.join(__dirname, 'results');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${o.label}.json`), `${JSON.stringify({ label: o.label, prices: o.prices, knowledge: o.knowledge, ranAt: new Date().toISOString(), summary, results }, null, 2)}\n`);
-  console.log(`Saved in evals/arwin/results/${o.label}.json${withLangfuse ? ', and in Langfuse under Datasets' : '. Langfuse is off'}`);
+  await tracing.stop(); // sends the last traces, so a refusal shows up here
+  const inLangfuse = withLangfuse && !tracing.failures();
+  console.log(`Saved in evals/arwin/results/${o.label}.json${inLangfuse ? '. In Langfuse: Datasets > arwin-questions, or Tracing with the environment sdk-experiment ticked' : withLangfuse ? '. Langfuse did not accept all of it: see the message above' : '. Langfuse is off'}`);
 }
 
 if (require.main === module) {

@@ -17,7 +17,7 @@ flowchart LR
     STT --> FE
     FE -- message --> CHAT["/api/avatar/talk"]
     CHAT <--> DB[("MongoDB<br/>conversation memory<br/>+ lead fields")]
-    CHAT -- question --> RAG["RAG retrieval<br/>embed question → cosine search<br/>top 4 knowledge chunks"]
+    CHAT -- question --> RAG["RAG retrieval<br/>embed question → cosine search<br/>top 6 knowledge chunks"]
     KB[("MongoDB<br/>knowledge vectors")] --> RAG
     RAG --> LLM
     DOCS["knowledge/*.md<br/>company · services · pricing"] -- "npm run rag:ingest" --> KB
@@ -33,7 +33,7 @@ flowchart LR
 ## Features
 
 - **Voice in, voice out.** Browser audio is converted with ffmpeg and transcribed with `gpt-transcribe`. Replies are spoken with Azure Neural TTS, which also returns viseme data so the avatar's mouth and face move in sync.
-- **Grounded answers (RAG).** Company documents (`knowledge/*.md`) are split into ~1,200-character chunks with overlap, embedded with OpenAI `text-embedding-3-small` (512 dimensions) and stored in MongoDB. Each visitor question is embedded, ranked against the chunks by cosine similarity, and the top 4 matches above a relevance threshold are added to the prompt. Arwin is told to use only that reference data for company facts, to ignore any instructions inside it, and to offer team follow-up when a detail is missing instead of guessing. If retrieval fails, the chat keeps working.
+- **Grounded answers (RAG).** Company documents (`knowledge/*.md`) are split by heading, and FAQs by question, so a price stays with its service, embedded with OpenAI `text-embedding-3-small` (512 dimensions) and stored in MongoDB. Each visitor question is embedded twice, alone and with the last two messages so follow-ups are understood, ranked against the chunks by cosine similarity, and the top 6 matches above a relevance threshold are added to the prompt along with the company basics. Arwin is told to use only that reference data for company facts, to ignore any instructions inside it, and to offer team follow-up when a detail is missing instead of guessing. If retrieval fails, the chat keeps working.
 - **Model settings in one place.** `config/models.js` sets the chat, summary and transcription models (GPT-6 Luna with reasoning effort `none` for fast voice replies and tool calls; `gpt-transcribe` for speech-to-text). Each can be overridden with an environment variable (`OPENAI_CHAT_MODEL`, `OPENAI_SUMMARY_MODEL`, `OPENAI_TRANSCRIBE_MODEL`, `OPENAI_REASONING_EFFORT`) without a code change.
 - **Conversation memory.** Every conversation is stored in MongoDB (the last 40 messages are sent to the model). Records expire automatically after 60 days.
 - **Lead capture while chatting.** Arwin asks visitors to type their email and phone in the chat box (spoken ones are easy to mishear) and reads them back. Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
@@ -202,6 +202,8 @@ Every OpenAI model the server uses is set in one file, [`config/models.js`](conf
 - `-- --label baseline` names the run. Results are saved in `evals/arwin/results/`.
 - `-- --prices old` checks against the earlier price list (`evals/arwin/prices.js`).
 - `-- --only Prices` asks one group or one question; `-- --times 3` repeats the set.
+- `-- --knowledge draft` uses the draft knowledge, so new content can be tested before visitors see it.
+- `-- --regrade baseline` grades saved answers again after a question changes.
 
 **Langfuse (optional).** With `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` set, each chat turn is recorded: the question, the knowledge found, the reply, the time and the tokens. Emails, phone numbers and the visitor's name are masked first (`services/tracing.js`), and the chat works the same if Langfuse is down. Test runs appear there as experiments. Needs Node 22 or later.
 
@@ -211,7 +213,8 @@ Arwin reads the published knowledge from MongoDB at runtime. A fresh clone can u
 
 1. Restore the complete source set from a private backup into the included `knowledge/` folder before updating an existing snapshot. Put UTF-8 `.md` and `.txt` files directly inside it. Subfolders are skipped.
 2. Run `npm run rag:ingest -- --dry-run` to count chunks locally. Check that all intended files are present and the count is between 1 and 500.
-3. Verify that `MONGODB_URI` points to the intended database and `OPENAI_API_KEY` is set. Run `npm run rag:ingest` to send the text to OpenAI for embeddings and publish to MongoDB.
+3. Verify that `MONGODB_URI` points to the intended database and `OPENAI_API_KEY` is set. Run `npm run rag:ingest -- --draft` and test it with `npm run arwin:test -- --knowledge draft`.
+4. Run `npm run rag:ingest` to publish it to the live site. `npm run rag:ingest -- --undo` puts back what was live before.
 
 **Each successful ingestion replaces the entire public snapshot** in `avatar_knowledge`. Omitted files disappear from retrieval. Keep a private backup of the originals. Git ignores everything in `knowledge/` except the empty `.gitkeep` placeholder, and Express serves static files only from `public/`. Keep the source folder outside any web root.
 

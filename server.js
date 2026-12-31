@@ -88,6 +88,9 @@ server.listen(PORT,  () => {// start express server on port 8080
     console.log(`...............................................`)
     console.log(`...............Starting Database...............`)
 
+    // Website leads: tries again what failed, and updates HubSpot when a chat is over
+    cron.schedule('*/2 * * * *', () => require('./services/leads').sweep().catch((err) => console.error('Lead check failed:', err.message)));
+
     // Schedule nightly cleanup of generated speech audio files at 2am Eastern
     cron.schedule(
       '0 2 * * *',

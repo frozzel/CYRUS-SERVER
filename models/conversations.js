@@ -22,6 +22,16 @@ const ConversationSchema = new Schema({
         timeLine: { type: String }
 	},
 	hubspotLeadId: { type: String, default: null },
+	// How far services/leads.js got with this lead
+	lead: {
+		readyAt: Date, // when an email or phone number first came in
+		createdContact: Boolean, // false: the contact was already in HubSpot
+		noteId: String,
+		savedMessages: Number, // how much of the chat the HubSpot note covers
+		tries: Number,
+		nextTry: Date,
+		claimedUntil: Date
+	},
 	notificationAcceptedAt: Date,
 	converted: { type: Boolean, default: false },
 	expiresAt: { type: Date, default: () => new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) }

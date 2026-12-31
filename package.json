@@ -9,6 +9,7 @@
     "dev": "nodemon server.js",
     "mcp": "node mcp/hubspot-mcp.js",
     "rag:ingest": "node scripts/ingest.js",
+    "hubspot:check": "node scripts/checkHubspot.js",
     "arwin:test": "node evals/arwin/run.js",
     "menu:seed": "node scripts/seedMenu.js",
     "memory:check": "node memory/scripts/check.js",

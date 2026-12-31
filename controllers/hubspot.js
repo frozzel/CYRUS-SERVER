@@ -7,7 +7,7 @@ const searchContact = async (req, res) => {
     const data = await hubspotService.searchContact(email);
     res.json(data);
   } catch (error) {
-    console.log('Error searching contact:', error.response ? error.response.data : error.message);
+    console.log('Error searching contact:', hubspotService.reasonOf(error));
     res.status(500).json({ error: error.message });
   }
 };
@@ -15,12 +15,11 @@ const searchContact = async (req, res) => {
 // Create Lead
 const createLead = async (req, res) => {
   const { email, phone, firstname, lastname, company, service_interest, budget, timeline, notes } = req.body;
-  console.log('Creating lead with data:', { email, phone, firstname, lastname, company, service_interest, budget, timeline, notes });
   try {
     const data = await hubspotService.createLead({ email, phone, firstname, lastname, company, service_interest, budget, timeline, notes });
     res.json(data);
   } catch (error) {
-    console.log('Error creating lead:', error.response ? error.response.data : error.message);
+    console.log('Error creating lead:', hubspotService.reasonOf(error));
     res.status(500).json({ error: error.message });
   }
 };
@@ -32,7 +31,7 @@ const createTicket = async (req, res) => {
     const data = await hubspotService.createTicket({ contactId, issue, priority });
     res.json(data);
   } catch (error) {
-    console.log('Error creating ticket:', error.response ? error.response.data : error.message);
+    console.log('Error creating ticket:', hubspotService.reasonOf(error));
     res.status(500).json({ error: error.message });
   }
 };

@@ -1,4 +1,3 @@
-const axios = require('axios');
 var textToSpeech = require('../Utils/tts');
 const Conversation = require('../models/conversations');
 const fs = require("fs");
@@ -9,8 +8,8 @@ const OpenAI = require("openai");
 const ffmpeg = require("fluent-ffmpeg");
 const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
 ffmpeg.setFfmpegPath(ffmpegPath);
-const nodemailer = require("nodemailer");
-const { SUMMARY_MODEL, TRANSCRIBE_MODEL, REASONING_EFFORT } = require('../config/models');
+const leads = require('../services/leads');
+const { TRANSCRIBE_MODEL } = require('../config/models');
 
 // Simple contact & lead extractor: name, email, phone, projectGoals, budget, timeline
 const extractContactFromText = (text) => {
@@ -46,8 +45,9 @@ const extractContactFromText = (text) => {
     out.email = (Array.isArray(emailMatch) ? emailMatch[0] : emailMatch[0]).toLowerCase();
   }
   // phone (captures many common formats)
-  const phoneMatch = text.match(/(\+?\d{1,3}[\s-]?)?(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]?\d{4}/);
-  if (phoneMatch) out.phone = phoneMatch[0].replace(/[^0-9+]/g, '');
+  // Ten digits or more: a shorter one can't be called back, and is often a price or an order number.
+  const phone = (text.match(/(\+?\d{1,3}[\s-]?)?(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]?\d{4}/g) || []).map((p) => p.replace(/[^0-9+]/g, '')).find((p) => p.replace('+', '').length >= 10);
+  if (phone) out.phone = phone;
   // name heuristics: "my name is", "i'm", "i am", "this is"
   // The name itself must be capitalized, or "I'm looking for a website" becomes a visitor called "looking for".
   const nameMatch = text.match(/\b(?:[Mm]y name(?: is|['’]s)|[Ii]['’]m|[Ii] am|[Tt]his is)\s+(\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){0,3})/u);
@@ -113,8 +113,6 @@ exports.introTTS = async (req, res, next) => {
 
 ////////// ChatGPT API //////////
 
-const apiKey = process.env.OPENAI_API_KEY;
-const chatGPTApiUrl = 'https://api.openai.com/v1/chat/completions';
 
 
 exports.chatGpt = async (req, res) => {
@@ -161,8 +159,9 @@ exports.chatGpt = async (req, res) => {
                 break;
               }
             }
-            if (found.email && !conv.contact.email) { conv.contact.email = found.email; changed = true; }
-            if (found.phone && !conv.contact.phone) { conv.contact.phone = found.phone; changed = true; }
+            // The latest one counts, so a visitor can correct a typo. "Visit us at example dot com" is no correction.
+            if (found.email && found.email !== conv.contact.email && (!conv.contact.email || userMessage.includes('@'))) { conv.contact.email = found.email; changed = true; }
+            if (found.phone && found.phone !== conv.contact.phone) { conv.contact.phone = found.phone; changed = true; }
             // additional lead fields stored under contact to match schema
             if (found.projectGoals && !conv.contact.projectGoals) { conv.contact.projectGoals = found.projectGoals; changed = true; }
             if (found.budget && !conv.contact.budget) { conv.contact.budget = found.budget; changed = true; }
@@ -217,130 +216,20 @@ exports.chatGpt = async (req, res) => {
           console.error('Failed to append AI reply to conversation:', e);
         }
 
-        // Retrieved company details in AI replies must never populate visitor fields.
-        if (!conv) {
-          console.warn('Lead notification skipped: missing conversation');
-        } else if (conv.converted) {
-          console.info('Lead notification skipped: already converted', {
-            acceptedAt: conv.notificationAcceptedAt || 'unknown'
-          });
-        } else {
-          const missing = ['name', 'email', 'phone'].filter(key => !conv.contact?.[key]);
-          if (missing.length) console.info('Lead notification awaiting fields', missing);
-          else await handleConversationUpdate(conv);
-        }
+        // Runs beside the voice, so the visitor doesn't wait for HubSpot or the email.
+        const leadSent = leads.afterTurn(conv);
 
         // Convert reply to speech and return
         try {
           const ttsResult = await textToSpeech(reply, req.body.voice);
           // reply text is included so the site can show it under the avatar
-          return res.json({ ...ttsResult, reply });
+          res.json({ ...ttsResult, reply });
         } catch (err) {
-          return res.json({ error: 'TTS conversion failed', details: err.message });
+          res.json({ error: 'TTS conversion failed', details: err.message });
         }
+        await leadSent;
 
 };
-
-// Shared email transporter
-const emailTransporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
-
-// Function to summarize the conversation and send an email
-async function summarizeAndSendEmail(messages, contact, conversationsId) {
-  const { name, email, phone, projectGoals } = contact || {};
-
-  // Ensure required fields are present: name + email + phone
-  if (!name || !email || !phone) {
-    throw new Error('Incomplete contact');
-  }
-
-  // Build a readable conversation transcript from message objects
-  const rawTranscript = Array.isArray(messages)
-    ? messages
-        .map(m => `${m.role === 'ai' ? 'AI' : 'User'}: ${m.text}`)
-        .join('\n')
-    : String(messages || '');
-
-  // Ask OpenAI to summarize the full conversation for the email body
-  let aiSummary = rawTranscript;
-  try {
-    const summaryMessages = [
-      {
-        role: 'system',
-        content:
-          'You are Arwin, the Cyrus Group assistant. Given a transcript of a conversation with a prospective client, write a concise summary (4-8 sentences) focusing on: who they are, their project goals, key requirements, budget/timeline if mentioned, and suggested next steps for the Cyrus team. Use clear, professional language and do not invent details.',
-      },
-      {
-        role: 'user',
-        content: `Here is the full conversation transcript. Summarize it for the internal team email:\n\n${rawTranscript}`,
-      },
-    ];
-
-    const summaryResponse = await axios.post(
-      chatGPTApiUrl,
-      { model: SUMMARY_MODEL, reasoning_effort: REASONING_EFFORT, messages: summaryMessages },
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-      }
-    );
-
-    aiSummary = summaryResponse.data.choices[0].message.content || aiSummary;
-  } catch (err) {
-    console.error('Failed to summarize conversation for email:', err.response ? err.response.data : err.message);
-  }
-
-  const summary = {
-    name,
-    email,
-    phone,
-    projectGoals,
-    aiSummary,
-    conversationsId: conversationsId || 'N/A',
-  };
-
-  const mailOptions = {
-    from: process.env.EMAIL_USER,
-    to: process.env.NOTIFICATION_EMAIL || process.env.EMAIL_USER,
-    subject: "New Conversation Summary",
-    text: `Name: ${summary.name}\nEmail: ${summary.email}\nPhone: ${summary.phone}\nProject Goals: ${summary.projectGoals}\nConversation ID: ${summary.conversationsId}\n\nAI Conversation Summary:\n${summary.aiSummary}`
-  };
-
-  const info = await emailTransporter.sendMail(mailOptions);
-  console.info('Lead notification accepted by SMTP', { messageId: info.messageId });
-}
-
-// Trigger email notification and update conversation when converted
-async function handleConversationUpdate(conv) {
-  try {
-    if (!conv) return;
-
-    // Avoid double-sending if already converted
-    if (conv.converted) return;
-
-    // Send email notification with full message history, contact, and conversationsId
-    await summarizeAndSendEmail(conv.messages || [], conv.contact || {}, conv.conversationsId);
-
-    // Mark as converted and push expiry out 2 years
-    conv.notificationAcceptedAt = new Date();
-    conv.converted = true;
-    conv.expiresAt = new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000);
-    await conv.save();
-  } catch (error) {
-    console.error(conv.notificationAcceptedAt ? 'SMTP accepted but conversation save failed' : 'Lead notification failed', {
-      code: error.code, command: error.command, responseCode: error.responseCode
-    });
-  }
-}
 
 // Simple endpoint to test email configuration
 exports.testEmail = async (req, res) => {
@@ -353,7 +242,7 @@ exports.testEmail = async (req, res) => {
       });
     }
 
-    const info = await emailTransporter.sendMail({
+    const info = await leads.transporter.sendMail({
       from: process.env.EMAIL_USER,
       to,
       subject: "Cyrus Server Test Email",

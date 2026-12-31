@@ -44,3 +44,18 @@ test('visitor details trigger mail and failed SMTP is retried on next turn', asy
   await turn('Thanks');
   assert.equal(attempts, 2);
 });
+
+test('a visitor who says what they want is not saved under that name', async t => {
+  const conv = new Conversation({ conversationsId: 'names' });
+  conv.save = async () => conv;
+  t.mock.method(Conversation, 'findOne', async () => conv);
+  t.mock.method(require('../services/rag'), 'retrieve', async () => []);
+  t.mock.method(require('axios'), 'post', async () => ({ data: { choices: [{ message: { content: 'What is your name?' } }] } }));
+  const { chatGpt } = require('../controllers/avatar');
+  const turn = text => chatGpt({ body: { text, conversationId: 'names' } }, { json() {} });
+  await turn("I'm looking for a website");
+  await turn('I am interested in a chatbot, this is great');
+  assert.equal(conv.contact.name, undefined);
+  await turn('Hi, I\u2019m Sarah and I need help');
+  assert.equal(conv.contact.name, 'Sarah');
+});

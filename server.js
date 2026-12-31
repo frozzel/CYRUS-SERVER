@@ -2,6 +2,9 @@
 const express = require('express');
 require('dotenv').config()// import dotenv
 require('./config/connections')//   import database connection
+const tracing = require('./services/tracing');
+tracing.start(); // Langfuse, for the main-site chat. Off without its keys
+process.once('SIGTERM', () => tracing.stop().finally(() => process.exit(0))); // a redeploy sends the last turns first
 const cors = require("cors");
 const path = require("path");
 const fs = require("fs");

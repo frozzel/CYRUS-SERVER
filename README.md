@@ -195,6 +195,16 @@ Every OpenAI model the server uses is set in one file, [`config/models.js`](conf
 
 **Migration history:** GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini leave OpenAI's API on January 14, 2027, and `whisper-1` / `gpt-4o-mini-transcribe` on February 26, 2027. This server moved to `gpt-6-luna` and `gpt-transcribe` in December 2026.
 
+## Testing Arwin's answers
+
+`npm run arwin:test` asks the main-site assistant 40 questions (`evals/arwin/questions.js`) and scores the answers. Prices and forbidden claims are checked by code, the rest by a model. It is text only: no voice, no emails and no saved conversations.
+
+- `-- --label baseline` names the run. Results are saved in `evals/arwin/results/`.
+- `-- --prices old` checks against the earlier price list (`evals/arwin/prices.js`).
+- `-- --only Prices` asks one group or one question; `-- --times 3` repeats the set.
+
+**Langfuse (optional).** With `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` set, each chat turn is recorded: the question, the knowledge found, the reply, the time and the tokens. Emails, phone numbers and the visitor's name are masked first (`services/tracing.js`), and the chat works the same if Langfuse is down. Test runs appear there as experiments. Needs Node 22 or later.
+
 ## Updating Arwin’s knowledge base
 
 Arwin reads the published knowledge from MongoDB at runtime. A fresh clone can use an existing snapshot without local documents.

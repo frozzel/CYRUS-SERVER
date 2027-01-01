@@ -138,7 +138,17 @@ test('everything on the Job Search calendar blocks the time around it', async (t
   const busy = await createCalendar({ calendarId: 'c', email: 'e', privateKey }, http).busy(NOW, new Date(+NOW + 1e9));
   assert.equal(busy.length, 2);
   const blocked = pretendTimes(NOW).filter((x) => booking.eastern(x).date === '2027-01-04' && booking.clashes(x, busy)).map((x) => booking.eastern(x).time);
-  assert.deepEqual(blocked, ['10:30', '11:00', '11:30', '12:00', '13:30', '14:00']);
+  assert.deepEqual(blocked, ['10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30']);
+});
+
+test('real cases: 10:30 next to follow-ups at 10, and 1:30 before a block at 2:30', () => {
+  const at = (day, time) => new Date(`2027-01-${day}T${time}:00-05:00`);
+  const monday = [{ start: at('04', '10:00'), end: at('04', '10:15') }];
+  const wednesday = [{ start: at('06', '14:30'), end: at('06', '15:30') }];
+  assert.ok(booking.clashes(at('04', '10:30'), monday));
+  assert.ok(!booking.clashes(at('04', '11:00'), monday));
+  assert.ok(booking.clashes(at('06', '13:30'), wednesday));
+  assert.ok(!booking.clashes(at('06', '13:00'), wednesday));
 });
 
 test('only a real booking may be called booked', async (t) => {

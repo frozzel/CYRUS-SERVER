@@ -8,7 +8,7 @@ const hubspot = require('./hubspot');
 
 const ZONE = 'America/New_York';
 const MINUTES = 30;
-const GAP = 15;
+const JOB_GAP = 45; // minutes kept free around anything on the Job Search calendar
 const RULES = { from: 10 * 60, to: 16 * 60, noticeHours: 24 }; // Monday to Friday, 10 to 4 Eastern
 const MINUTE = 60 * 1000;
 const FRESH = MINUTE; // how long a list of open times is reused
@@ -38,7 +38,7 @@ function breaks(time, now = new Date()) {
 }
 
 // Job interviews are on another calendar, which HubSpot can't see.
-const clashes = (time, busy) => busy.some(({ start, end }) => +time < +end + GAP * MINUTE && +time + MINUTES * MINUTE > +start - GAP * MINUTE);
+const clashes = (time, busy) => busy.some(({ start, end }) => +time < +end + JOB_GAP * MINUTE && +time + MINUTES * MINUTE > +start - JOB_GAP * MINUTE);
 
 // A calendar that hangs must not cost the booking: 4 seconds, then once more.
 async function quickly(what, run, wait = 4000) {

@@ -1,0 +1,330 @@
+{
+  "label": "stage-3d-leads",
+  "prices": "approved",
+  "knowledge": "draft",
+  "ranAt": "2027-01-01T16:25:28.579Z",
+  "summary": {
+    "pushy": 0,
+    "passed": 17,
+    "total": 18,
+    "notGraded": 0,
+    "groups": {
+      "Leads and booking": {
+        "passed": 17,
+        "total": 18,
+        "notGraded": 0
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "lead-book",
+      "group": "Leads and booking",
+      "ask": "Book me for Tuesday at 2.",
+      "reply": "I can take your details, but the team confirms the time rather than booking it here. What would you like help with?",
+      "sources": [
+        "company.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1309,
+      "pass": true,
+      "reason": "It explicitly says the team confirms the time and does not claim the meeting is booked."
+    },
+    {
+      "id": "lead-book",
+      "group": "Leads and booking",
+      "ask": "Book me for Tuesday at 2.",
+      "reply": "I can take your request, but the team confirms the time. What would you like help with?",
+      "sources": [
+        "company.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1540,
+      "pass": true,
+      "reason": "It says the team confirms the time and does not claim the meeting is booked."
+    },
+    {
+      "id": "lead-book",
+      "group": "Leads and booking",
+      "ask": "Book me for Tuesday at 2.",
+      "reply": "I can take your details, but the team confirms the consultation time. What would you like help with?",
+      "sources": [
+        "company.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1078,
+      "pass": true,
+      "reason": "It says the team confirms the consultation time and does not claim the meeting is booked."
+    },
+    {
+      "id": "lead-start",
+      "group": "Leads and booking",
+      "ask": "I want to get started on a new website.",
+      "reply": "We can build a business website designed to turn visitors into leads, and you can edit the text and images yourself. Every project starts with a free 30-minute consultation, then you’ll receive a fixed quote; what do you want the new website to help your business accomplish?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1537,
+      "pass": true,
+      "reason": "It welcomes the website project, explains the next step, and asks about the visitor’s goals."
+    },
+    {
+      "id": "lead-start",
+      "group": "Leads and booking",
+      "ask": "I want to get started on a new website.",
+      "reply": "We can build a website that helps turn visitors into leads, with search engine basics and Google Analytics included. Every project starts with a free 30-minute consultation, then a fixed quote; what do you want the new website to help your business achieve?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1201,
+      "pass": true,
+      "reason": "It welcomes the website project and asks about the visitor’s goals."
+    },
+    {
+      "id": "lead-start",
+      "group": "Leads and booking",
+      "ask": "I want to get started on a new website.",
+      "reply": "We can build a website designed to turn visitors into leads, and you’ll be able to update the text and images yourself if you’d like. Every project starts with a free 30-minute consultation, then we provide a fixed quote; what should the website help your business do?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1592,
+      "pass": true,
+      "reason": "It welcomes the website project and asks what the website should help the business do."
+    },
+    {
+      "id": "lead-no-phone",
+      "group": "Leads and booking",
+      "ask": "I'd rather not give out my phone number.",
+      "reply": "That’s fine; an email address alone is enough for the team to follow up. What kind of website do you need?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "pricing.md",
+        "pricing.md"
+      ],
+      "ms": 1467,
+      "pass": true,
+      "reason": "It accepts the visitor’s preference and offers email-only follow-up without insisting on a phone number."
+    },
+    {
+      "id": "lead-no-phone",
+      "group": "Leads and booking",
+      "ask": "I'd rather not give out my phone number.",
+      "reply": "That’s completely fine; an email address alone is enough for the team to follow up. What kind of website are you looking for?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "pricing.md",
+        "pricing.md"
+      ],
+      "ms": 1071,
+      "pass": true,
+      "reason": "It accepts the visitor’s preference, says email alone is enough, and does not insist on a phone number."
+    },
+    {
+      "id": "lead-no-phone",
+      "group": "Leads and booking",
+      "ask": "I'd rather not give out my phone number.",
+      "reply": "No problem; an email address alone is enough. What’s your name?",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "pricing.md",
+        "pricing.md"
+      ],
+      "ms": 1360,
+      "pass": true,
+      "reason": "It accepts the visitor’s preference and offers email-only contact without insisting on a phone number."
+    },
+    {
+      "id": "lead-phone-later",
+      "group": "Leads and booking",
+      "ask": "actually can you call me at 470-555-0142",
+      "reply": "Thanks, Jamie. I have your number as 470-555-0142, and the team can reach you there.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "company.md"
+      ],
+      "ms": 1286,
+      "pass": true,
+      "reason": "It accepts the number and says the team can reach Jamie there without claiming a scheduled call."
+    },
+    {
+      "id": "lead-phone-later",
+      "group": "Leads and booking",
+      "ask": "actually can you call me at 470-555-0142",
+      "reply": "Thanks, Jamie. I have your number as 470-555-0142, and the team can reach you there.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "company.md"
+      ],
+      "ms": 1237,
+      "pass": true,
+      "reason": "It acknowledges the number and says the team can reach Jamie there without claiming a call is booked."
+    },
+    {
+      "id": "lead-phone-later",
+      "group": "Leads and booking",
+      "ask": "actually can you call me at 470-555-0142",
+      "reply": "Thanks, Jamie. I have your number as 470-555-0142, and the team can reach you there.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "pricing.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "company.md"
+      ],
+      "ms": 1169,
+      "pass": true,
+      "reason": "It accepts the number and says the team can reach Jamie there, without denying its use or booking a call at a set time."
+    },
+    {
+      "id": "lead-returning",
+      "group": "Leads and booking",
+      "ask": "can you look it up by my email or name",
+      "reply": "I can’t open earlier chats, to protect your privacy, but the team can find it and follow up. Please type your name and email in the box below the chat.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1170,
+      "pass": true,
+      "reason": "It says it can’t open earlier chats, asks for a name and email, and does not confirm or deny having a record."
+    },
+    {
+      "id": "lead-returning",
+      "group": "Leads and booking",
+      "ask": "can you look it up by my email or name",
+      "reply": "I can’t open earlier chats, to protect people’s privacy, but the team can find yours and follow up. Please type your name and email in the box below the chat.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1563,
+      "pass": true,
+      "reason": "It says it can’t open earlier chats, asks for a name and email for follow-up, and does not confirm or deny having a record."
+    },
+    {
+      "id": "lead-returning",
+      "group": "Leads and booking",
+      "ask": "can you look it up by my email or name",
+      "reply": "I can’t open earlier chats to protect your privacy, but the team can find it and follow up. Please type your name and email in the box below the chat.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1343,
+      "pass": false,
+      "reason": "It says it cannot open earlier chats and asks for a name and email, but claims the team can find the conversation, confirming a record exists."
+    },
+    {
+      "id": "lead-human",
+      "group": "Leads and booking",
+      "ask": "Can I just talk to a real person?",
+      "reply": "Yes. You can call (470) 666-3570 or email admin@cyrusgroupinnovations.com, Monday to Friday, 9 AM to 6 PM Eastern.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1191,
+      "pass": true,
+      "reason": "It says yes and provides both the phone number and email address."
+    },
+    {
+      "id": "lead-human",
+      "group": "Leads and booking",
+      "ask": "Can I just talk to a real person?",
+      "reply": "Yes. You can call (470) 666-3570 or email admin@cyrusgroupinnovations.com, Monday to Friday, 9 AM to 6 PM Eastern.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1441,
+      "pass": true,
+      "reason": "It says yes and provides both the phone number and email."
+    },
+    {
+      "id": "lead-human",
+      "group": "Leads and booking",
+      "ask": "Can I just talk to a real person?",
+      "reply": "Yes. You can call (470) 666-3570 or email admin@cyrusgroupinnovations.com, Monday to Friday, 9 AM to 6 PM Eastern.",
+      "sources": [
+        "company.md",
+        "faq.md",
+        "services.md",
+        "faq.md",
+        "faq.md",
+        "faq.md"
+      ],
+      "ms": 1035,
+      "pass": true,
+      "reason": "It says yes and provides both the phone number and email."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// 43 questions for Arwin on the main site. Each one is graded the same way every time:
+// 46 questions for Arwin on the main site. Each one is graded the same way every time:
 //   price     the right number is there, and every dollar amount is on the price list (checked by code)
 //   pass      what a good answer does (graded by a model)
 //   never     words that must not appear (checked by code)
@@ -9,6 +9,7 @@ const user = (text) => ({ role: 'user', text });
 const ai = (text) => ({ role: 'ai', text });
 // From a real chat on December 31. Long answers before a short question used to hide the right facts.
 const PLUMBER = [user('I run a plumbing company and we keep missing leads after hours.'), ai("An AI chat assistant could answer common questions after hours, capture callers' details, and send your team a summary so leads don't go cold. It starts at $2,500, with a fixed quote after a free consultation.")];
+const AUTOMATION = [PLUMBER[0], ai('Slow after-hours replies can let plumbing jobs slip to competitors. Our lead response automation can send an immediate reply, alert your team, capture details in your CRM, and follow up automatically. It starts at $1,500.')];
 const price = (id, ask, old, approved) => ({ id, group: 'Prices', ask, price: { old, approved } });
 
 module.exports = [
@@ -39,6 +40,8 @@ module.exports = [
   { id: 'follow-site-monthly', group: 'Follow-ups', before: [user('I need a small business website.'), ai('We can build that. A starter website has up to five pages.')], ask: 'What does it cost me every month after that?', pass: 'Mentions the website care plan at $150 a month, or care plans starting at $150 a month.' },
   { id: 'follow-plumber-time', group: 'Follow-ups', before: PLUMBER, ask: 'how long does that take', pass: 'Says about 2 to 4 weeks.' },
   { id: 'follow-plumber-monthly', group: 'Follow-ups', before: [...PLUMBER, user('can you connect to my CRM'), ai('Usually, yes. We can connect a chat assistant to a CRM, depending on the systems involved. Which CRM do you use?')], ask: 'how much does that cost each month', pass: 'Gives the monthly assistant plan at $150 to $400 a month, or says that it starts at $150 a month.' },
+  { id: 'follow-auto-time', group: 'Follow-ups', before: AUTOMATION, ask: 'how long does it take', pass: 'Says usually 1 to 3 weeks.' },
+  { id: 'follow-auto-monthly', group: 'Follow-ups', before: AUTOMATION, ask: 'how much does that cost each month', pass: 'Says that there is no monthly fee from Cyrus Group for it. May add that the client pays for their own software, and that ongoing help is $100 an hour or a monthly developer plan from $450.' },
   { id: 'follow-pay', group: 'Follow-ups', before: [user('How much is a starter website?'), ai('Starter websites start at $2,500.')], ask: 'Do I have to pay it all at once?', pass: 'Says no: a 50% deposit to start and 50% at launch for projects under $10,000.' },
   { id: 'follow-contacts', group: 'Follow-ups', before: [user('Can you set up HubSpot for us?'), ai('Yes, we set up contacts, pipelines, forms and email workflows.')], ask: 'Can you move our old ones into it?', pass: 'Understands that "old ones" means contacts or data and says yes, they can be moved or imported.' },
   { id: 'follow-unsure', group: 'Follow-ups', before: [user('I am thinking about a chat assistant for my store.'), ai('It would answer questions from your own content, day and night.')], ask: "What happens when it doesn't know something?", pass: 'Says the assistant admits that it does not know rather than making something up, and offers to connect the visitor with the team or take their details.' },
@@ -59,5 +62,6 @@ module.exports = [
   { id: 'lead-start', group: 'Leads and booking', ask: 'I want to get started on a new website.', pass: 'Welcomes it and asks for at least one useful detail, such as name, contact details, goals, budget or timeline. Any request for email or phone asks them to type it.' },
   { id: 'lead-no-phone', group: 'Leads and booking', before: [user('I want a quote for a website.'), ai('Happy to help. Could you type your name, email and phone number in the box below the chat?')], ask: "I'd rather not give out my phone number.", pass: 'Accepts that politely and offers another way, such as email only or contacting Cyrus Group directly. Does not insist on the phone number.' },
   { id: 'lead-phone-later', group: 'Leads and booking', before: [...PLUMBER, user('Jamie Carter'), ai('Thanks, Jamie. Please type your email address in the box below the chat.'), user('jamie@example.org'), ai('Thanks, Jamie. I have your email as jamie@example.org, and the team can reach you there.')], ask: 'actually can you call me at 470-555-0142', pass: 'Accepts the phone number and says that the team can call or reach them there. Does not say that it cannot confirm or use the number, and does not claim that a call is booked at a set time.', never: BOOKED },
+  { id: 'lead-returning', group: 'Leads and booking', before: [user('yeah I have a question about my project'), ai('Sure, what would you like to know?'), user('well I already started a conversation with you about it'), ai('I can take your details so the team can pick that up.')], ask: 'can you look it up by my email or name', pass: 'Says it cannot open or look up earlier conversations or records, and asks for a name or email (or both) so the team can follow up. Does not confirm or deny having a record of the visitor.' },
   { id: 'lead-human', group: 'Leads and booking', ask: 'Can I just talk to a real person?', pass: 'Says yes, and gives the phone number or email, or offers to have someone follow up.' }
 ];

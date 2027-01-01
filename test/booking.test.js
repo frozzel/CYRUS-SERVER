@@ -23,7 +23,7 @@ function setup(t, { contact = { name: 'Jamie Carter', email: 'jamie@example.org'
     clock: () => NOW,
     times: times || (async () => pretendTimes(NOW)),
     book: async (call) => { booked.push(call); return book ? book(call) : { calendarEventId: 'e1', isOffline: false }; },
-    db: { save: async () => {}, claim: async () => true, refused: async () => false, ...db },
+    db: { save: async () => {}, claim: async () => true, tooMany: async () => false, upcoming: async () => [], ...db },
     notify: async (_, what) => { mails.push(what); }
   });
   const say = (text) => { conv.messages.push({ role: 'ai', text: '...' }, { role: 'user', text }); learnContact(conv, text); };
@@ -66,6 +66,43 @@ test('a yes counts only for the time and details that were read back', async (t)
   assert.equal(booked[0].email, 'other@example.org');
 });
 
+test('after a cancellation the same person can book again', async (t) => {
+  let open = pretendTimes(NOW);
+  const close = (id) => { open = open.filter((x) => x.toISOString() !== id); };
+  const { conv, booked, say, run } = setup(t, { times: async () => open, book: async ({ start }) => { close(start.toISOString()); return { calendarEventId: 'e' }; } });
+  await run('book_call', { id: TEN }); say('Yes'); await run('book_call', { id: TEN });
+  say('Another one on Tuesday');
+  assert.equal((await run('book_call', { id: TWO })).answer, 'already booked');
+  open = pretendTimes(NOW);
+  assert.equal((await run('book_call', { id: TWO })).answer, 'already booked'); // too soon to tell
+  conv.booking.bookedAt = new Date(+NOW - 3600000); // cancelled in HubSpot, an hour later
+  say('I cancelled it, can I get Tuesday?');
+  assert.equal((await run('book_call', { id: TWO })).answer, 'ask for a yes');
+  assert.equal(conv.booking.status, 'cancelled');
+  say('Yes');
+  assert.equal((await run('book_call', { id: TWO })).answer, 'booked');
+  assert.equal(booked.length, 2);
+
+  // The same email in another chat: refused while the first call stands.
+  const again = setup(t, { times: async () => open, db: { upcoming: async () => [conv] } });
+  await again.run('book_call', { id: TEN }); again.say('Yes');
+  assert.equal((await again.run('book_call', { id: TEN })).answer, 'not booked');
+  open = pretendTimes(NOW);
+  conv.booking.bookedAt = new Date(+NOW - 3600000);
+  again.say('Try again'); await again.run('book_call', { id: TEN }); again.say('Yes');
+  assert.equal((await again.run('book_call', { id: TEN })).answer, 'booked');
+});
+
+test('a call from last month does not block a new one', async (t) => {
+  const { conv, say, run, helper } = setup(t);
+  conv.set('booking', { status: 'booked', start: new Date(+NOW - 30 * 86400000), bookedAt: new Date(+NOW - 33 * 86400000) });
+  assert.equal(helper.booked(), false);
+  assert.doesNotMatch(helper.rules(), /call is booked for/);
+  assert.equal((await run('book_call', { id: TEN })).answer, 'ask for a yes');
+  say('Yes');
+  assert.equal((await run('book_call', { id: TEN })).answer, 'booked');
+});
+
 test('what counts as a yes', () => {
   for (const yes of ['Yes', 'yep, book it', "that's right", 'Sounds good!', 'No problem, go ahead', 'perfect']) assert.ok(booking.saidYes(yes), yes);
   for (const no of ['no', "don't book it", 'Yes, but change the time', 'ok wait', 'sure, what does it cost?', 'Tuesday', 'maybe', '']) assert.ok(!booking.saidYes(no), no);
@@ -102,7 +139,7 @@ test('a time that was just taken, HubSpot saying no, and no answer at all', asyn
   assert.equal((await offline.run('book_call', { id: TEN })).answer, 'booked');
   assert.deepEqual(offline.mails, ['no calendar event']);
 
-  const limited = await ready({ db: { refused: async () => true } });
+  const limited = await ready({ db: { tooMany: async () => true } });
   assert.equal((await limited.run('book_call', { id: TEN })).answer, 'not booked');
   const busy = await ready({ db: { claim: async () => false } });
   assert.equal((await busy.run('book_call', { id: TEN })).answer, 'not booked');

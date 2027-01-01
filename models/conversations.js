@@ -37,7 +37,7 @@ const ConversationSchema = new Schema({
 		offered: { type: [Date], default: undefined }, // the last times she offered
 		asked: String, // the time and details that were read back, waiting for a yes
 		askedAt: Number,
-		status: { type: String, enum: ['booking', 'booked', 'failed', 'unsure'] },
+		status: { type: String, enum: ['booking', 'booked', 'failed', 'unsure', 'cancelled', 'past'] },
 		start: Date,
 		bookedAt: Date,
 		eventId: String

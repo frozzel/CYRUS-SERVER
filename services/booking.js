@@ -121,6 +121,9 @@ const tools = [
   } }
 ];
 
+// The site keeps one chat per visitor for months, so an old call must not block a new one.
+const hasCall = (conv, now) => conv.booking?.status === 'booked' && conv.booking.start > now;
+
 function rules(conv, now = new Date()) {
   const days = [];
   for (let i = 1; i <= 21; i += 1) {
@@ -136,7 +139,7 @@ function rules(conv, now = new Date()) {
     offered.length && `Times you offered last: ${offered.map(id).join('; ')}.`,
     waiting > now && `You asked whether to book ${id(waiting)}. If they say yes, call book_call with that id now. If they name another day or time, call find_times with it instead.`
   ].filter(Boolean).join(' ');
-  const booked = conv.booking?.status === 'booked' && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one.`;
+  const booked = hasCall(conv, now) && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one. If they say that they cancelled it and want a new time, use find_times as usual: book_call checks whether the old call is gone.`;
   return [
     `You can book the free consultation yourself. It is a 30-minute phone call: Dennis calls the visitor. It is phone only, never video. Times are Monday to Friday, 10 AM to 4 PM Eastern, at least 24 hours ahead. It is now ${sayDay(now)}, ${eastern(now).date}, ${sayTime(now)} Eastern. The coming weekdays: ${days.join(', ')}.`,
     booked || 'When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead. When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.',
@@ -161,9 +164,9 @@ const database = {
     { conversationsId: conv.conversationsId, 'booking.status': { $nin: ['booking', 'booked', 'unsure'] } },
     { $set: { 'booking.status': 'booking' } }
   )),
-  // Too many today, or this email already has a call coming up.
-  refused: async (conv, now) => (await Conversation.countDocuments({ 'booking.bookedAt': { $gt: new Date(+now - 24 * 60 * MINUTE) } })) >= MOST_A_DAY
-    || Boolean(await Conversation.exists({ 'contact.email': conv.contact.email, 'booking.status': 'booked', 'booking.start': { $gt: now } }))
+  tooMany: async (now) => (await Conversation.countDocuments({ 'booking.bookedAt': { $gt: new Date(+now - 24 * 60 * MINUTE) } })) >= MOST_A_DAY,
+  // Calls that this email address still has coming up, in any chat.
+  upcoming: (email, now) => Conversation.find({ 'contact.email': email, 'booking.status': 'booked', 'booking.start': { $gt: now } }).select('conversationsId booking')
 };
 
 const FOLLOW_UP = 'Say that you could not book it from here, and that the team will reach out to set the time. Do not say that it is booked.';
@@ -186,6 +189,17 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     }
     return picks.map(option);
   };
+
+  // HubSpot doesn't tell us when someone cancels, but their time is open again.
+  async function cancelled(other, now) {
+    const { start, bookedAt } = other.booking;
+    // A new booking can take a while to show, so an open time means nothing right away.
+    if (!start || start <= now || now - bookedAt < 10 * MINUTE || !(await times({ now, fresh: true })).some((t) => +t === +start)) return false;
+    other.set('booking.status', 'cancelled');
+    await db.save(other, { 'booking.status': 'cancelled' });
+    console.info('Call was cancelled', { start: start.toISOString() });
+    return true;
+  }
 
   async function findTimes({ date, time, part }) {
     const open = await times({ now: clock() });
@@ -210,8 +224,9 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
   // picked: the code found this time from what they asked for, so it is not checked against their words again.
   async function bookCall({ id }, { picked = false } = {}) {
     const now = clock();
+    if (['booked', 'unsure'].includes(conv.booking?.status) && conv.booking.start <= now) await remember({ status: 'past' });
     const { status, start: bookedFor } = conv.booking || {};
-    if (status === 'booked') return { answer: 'already booked', time: label(bookedFor), note: 'They can change or cancel it with the links in the confirmation email.' };
+    if (status === 'booked' && !(await cancelled(conv, now))) return { answer: 'already booked', time: label(bookedFor), note: 'They can change or cancel it with the links in the confirmation email.' };
     if (status === 'unsure' || status === 'booking') return { answer: 'not booked', note: FOLLOW_UP };
 
     const start = new Date(id);
@@ -236,7 +251,10 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
       return { answer: 'ask for a yes', time: label(start), name, email, phone, note: 'Not booked yet. Read back the day, time, phone number and email in one or two short sentences, and ask if you should book it.' };
     }
 
-    if (await db.refused(conv, now)) return { answer: 'not booked', note: FOLLOW_UP };
+    if (await db.tooMany(now)) return { answer: 'not booked', note: FOLLOW_UP };
+    for (const other of await db.upcoming(email, now)) {
+      if (!(await cancelled(other, now))) return { answer: 'not booked', note: FOLLOW_UP };
+    }
     if (!(await open(true))) return { answer: 'not open', note: 'Someone just took that time. Call find_times now and offer others.' };
     if (!(await db.claim(conv))) return { answer: 'not booked', note: FOLLOW_UP };
     conv.set('booking.status', 'booking');
@@ -272,7 +290,7 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
   return {
     tools,
     rules: () => rules(conv, clock()),
-    booked: () => conv.booking?.status === 'booked',
+    booked: () => hasCall(conv, clock()),
     async run(name, args) {
       try {
         if (!['find_times', 'book_call'].includes(name)) return { error: 'There is no such tool' };

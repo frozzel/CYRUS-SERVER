@@ -68,7 +68,7 @@ async function visit(visitor, { ask = answer, now = new Date() } = {}) {
   const helper = booking.forVisitor(conv, {
     clock: () => now,
     times: async () => open,
-    db: { save: async () => {}, claim: async () => true, refused: async () => false },
+    db: { save: async () => {}, claim: async () => true, tooMany: async () => false, upcoming: async () => [] },
     notify: async () => {},
     book: async (call) => { calls.push({ ...call, turn: conv.messages.filter((m) => m.role === 'user').length }); open = open.filter((t) => +t !== +call.start); return { calendarEventId: 'test', isOffline: false }; }
   });

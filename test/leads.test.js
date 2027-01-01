@@ -159,6 +159,16 @@ test('without a name it waits, and without a way to reach them it does nothing',
   assert.equal(sent.length, 0);
 });
 
+test('a name said in any other way is still found, so the lead goes out at once', async (t) => {
+  const { conv, hs, sent } = setup(t, { email: 'jamie@example.org', projectGoals: 'to call back' });
+  t.mock.method(axios, 'post', async () => ({ data: { choices: [{ message: { content: JSON.stringify({ summary: 'A plumber.', name: 'Jamie Carter', needs: 'an after-hours assistant', budget: '$5,000', timeline: null }) } }] } }));
+  await leads.afterTurn(conv);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /Name: Jamie Carter[\s\S]*Needs: an after-hours assistant\nBudget: \$5,000\nTimeline: not given\n\nA plumber\./);
+  assert.equal(Object.values(hs.contacts)[0].properties.lastname, 'Carter');
+  assert.equal(conv.contact.budget, '$5,000');
+});
+
 test('a lead that another server is sending is left alone', async (t) => {
   const { conv, sent } = setup(t, { name: 'Jamie', email: 'jamie@example.org' });
   conv.set('lead.claimedUntil', new Date(Date.now() + 60000));

@@ -7,9 +7,9 @@ const PRICES = require('../evals/arwin/prices');
 
 const byId = (id) => questions.find((q) => q.id === id);
 
-test('questions: 40 of them, each can be graded, and every expected price is on its list', () => {
-  assert.equal(questions.length, 40);
-  assert.equal(new Set(questions.map((q) => q.id)).size, 40);
+test('questions: 43 of them, each can be graded, and every expected price is on its list', () => {
+  assert.equal(questions.length, 43);
+  assert.equal(new Set(questions.map((q) => q.id)).size, 43);
   for (const q of questions) {
     assert.ok(q.ask && (q.price || q.pass), q.id);
     for (const list of ['old', 'approved']) if (q.price?.[list]) assert.ok(PRICES[list].includes(q.price[list]), q.id);

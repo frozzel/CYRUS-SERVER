@@ -197,7 +197,7 @@ Every OpenAI model the server uses is set in one file, [`config/models.js`](conf
 
 ## Testing Arwin's answers
 
-`npm run arwin:test` asks the main-site assistant 40 questions (`evals/arwin/questions.js`) and scores the answers. Prices and forbidden claims are checked by code, the rest by a model. It is text only: no voice, no emails and no saved conversations.
+`npm run arwin:test` asks the main-site assistant 43 questions (`evals/arwin/questions.js`) and scores the answers. Prices and forbidden claims are checked by code, the rest by a model. It is text only: no voice, no emails and no saved conversations.
 
 - `-- --label baseline` names the run. Results are saved in `evals/arwin/results/`.
 - `-- --prices old` checks against the earlier price list (`evals/arwin/prices.js`).

@@ -143,9 +143,9 @@ exports.chatGpt = async (req, res) => {
             const found = extractContactFromText(userMessage);
             const previous = conv.messages.at(-2);
             if (!found.name && previous?.role === 'ai' &&
-                /\b(?:your|full|first|last) name\b/i.test(previous.text) &&
+                /\bname\b/i.test(previous.text) && !/\b(?:company|business|domain|brand|product|store|site|website)(?:['’]s)? name\b|\bname of\b/i.test(previous.text) &&
                 /^[\p{L}’'-]+(?: +[\p{L}’'-]+){0,3}[.!]?$/u.test(userMessage.trim()) &&
-                !/^(yes|no|sure|okay|ok|thanks|i|my)\b/i.test(userMessage.trim())) {
+                !/^(yes|yeah|yep|no|nope|not|none|sure|okay|ok|thanks|thank|i|my|why|what|how|who|can|do|is|later|skip|never|hello|hi|hey|just|maybe)\b/i.test(userMessage.trim())) {
               found.name = userMessage.trim().replace(/[.!]$/, '');
             }
             let changed = false;

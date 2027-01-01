@@ -8,7 +8,7 @@ const snapshotId = () => (process.env.KNOWLEDGE_SNAPSHOT === 'draft' ? 'draft' :
 const MAX = 1200; // characters in one piece
 const OVERLAP = 150;
 const CLOSE_ENOUGH = 0.25; // how alike a question and a piece must be, from 0 to 1
-const MOST = 6;
+const MOST = 5; // for the question itself, and again for the question with the chat before it
 const ALWAYS = 'Basics'; // the section that goes with every question
 
 function split(text) {
@@ -84,10 +84,12 @@ async function retrieve(question, generate = embed, db = collection(), { context
   const queries = await generate(asked);
   // Both embedding vectors are unit length.
   const alike = (vector, query) => vector.reduce((sum, v, i) => sum + v * query[i], 0);
-  const scored = snapshot.parts.filter(p => !p.always).map(({ source, content, vector }) => ({
-    source, content, score: Math.max(...queries.map(query => alike(vector, query)))
-  })).filter(p => p.score >= CLOSE_ENOUGH).sort((a,b) => b.score - a.score).slice(0, MOST);
-  return [...snapshot.parts.filter(p => p.always), ...scored].map(({ source, content }) => ({ source, content }));
+  const best = query => snapshot.parts.filter(p => !p.always).map(part => ({ part, score: alike(part.vector, query) }))
+    .filter(p => p.score >= CLOSE_ENOUGH).sort((a, b) => b.score - a.score).slice(0, MOST).map(p => p.part);
+  // Each search keeps its own places. In one shared list, a long chat pushes out
+  // the pieces that answer a short question.
+  const found = new Set([...snapshot.parts.filter(p => p.always), ...queries.flatMap(best)]);
+  return [...found].map(({ source, content }) => ({ source, content }));
 }
 
 module.exports = { chunks, publish, retrieve, undo };

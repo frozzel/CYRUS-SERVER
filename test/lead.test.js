@@ -54,4 +54,15 @@ test('a visitor who says what they want is not saved under that name', async t =
   assert.equal(conv.contact.name, undefined);
   await turn('Hi, I\u2019m Sarah and I need help');
   assert.equal(conv.contact.name, 'Sarah');
+  for (const [asked, said, expected] of [
+    ['What name should we use for the consultation?', 'Jamie Carter', 'Jamie Carter'], // from a real chat
+    ['What is the name of your company?', 'Acme Plumbing', undefined],
+    ['What is your business name?', 'Acme Plumbing', undefined],
+    ['May I have your name?', 'maybe later', undefined]
+  ]) {
+    conv.contact.name = undefined;
+    conv.messages.push({ role: 'ai', text: asked });
+    await turn(said);
+    assert.equal(conv.contact.name, expected, asked);
+  }
 });

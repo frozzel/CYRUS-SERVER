@@ -39,6 +39,17 @@ test('a follow-up is understood from what was just said, and the basics always c
   assert.deepEqual(await found('Do you build voice assistants?'), ['c.md', 'v.md']);
 });
 
+test('a long chat does not push out the answer to a short question', async () => {
+  const db = memoryDb();
+  // The chat before it is about leads, which match it far better than the timeline matches the question.
+  const generate = async input => input.map(s => /leads/.test(s) ? [1,0] : /How long/.test(s) ? [0,1] : [0.6,0.4]);
+  const parts = Array.from({ length: 8 }, (_, i) => chunks(`leads${i}.md`, `leads ${i}`)[0]);
+  await publish([...parts, chunks('time.md', 'How long: 2 to 4 weeks')[0]], generate, db);
+  const found = (await retrieve('How long does that take?', generate, db, { context: 'we keep missing leads' })).map(p => p.source);
+  assert.ok(found.includes('time.md'));
+  assert.equal(found.length, 6);
+});
+
 test('a draft is only read when it is asked for, and never replaces what is live', async t => {
   const db = memoryDb();
   const generate = async input => input.map(() => [1]);

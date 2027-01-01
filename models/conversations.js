@@ -32,6 +32,16 @@ const ConversationSchema = new Schema({
 		nextTry: Date,
 		claimedUntil: Date
 	},
+	// The consultation call (services/booking.js)
+	booking: {
+		offered: { type: [Date], default: undefined }, // the last times she offered
+		asked: String, // the time and details that were read back, waiting for a yes
+		askedAt: Number,
+		status: { type: String, enum: ['booking', 'booked', 'failed', 'unsure'] },
+		start: Date,
+		bookedAt: Date,
+		eventId: String
+	},
 	notificationAcceptedAt: Date,
 	converted: { type: Boolean, default: false },
 	expiresAt: { type: Date, default: () => new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) }

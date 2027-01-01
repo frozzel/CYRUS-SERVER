@@ -91,6 +91,13 @@ function createCalendar(config, http = axios) {
     async remove(followUp) {
       try { await api('DELETE', `/${eventIdFor(followUp)}`); } catch (err) { if (![404, 410].includes(err.status)) throw err; }
     },
+    // Events that block time, as { start, end }. Follow-ups are marked as free, so they don't.
+    async busy(from, to) {
+      const query = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', maxResults: '250' });
+      const { items = [] } = await api('GET', `?${query}`);
+      const at = (when) => new Date(when.dateTime || `${when.date}T00:00:00-05:00`);
+      return items.filter((e) => e.status !== 'cancelled' && e.transparency !== 'transparent' && e.start && e.end).map((e) => ({ start: at(e.start), end: at(e.end) }));
+    },
     get: (followUp) => api('GET', `/${eventIdFor(followUp)}`),
     canRead: () => api('GET', '?maxResults=1')
   };

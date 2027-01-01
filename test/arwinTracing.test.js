@@ -57,12 +57,12 @@ test('arwin: what the model is sent, and what the voice gets back', () => {
   const { buildMessages, plain } = require('../services/arwin');
   const references = [{ source: 'a.md', content: 'b' }];
   const none = buildMessages({ question: 'Hi', history: [], references, missingFields: [] });
-  assert.deepEqual(none.map((m) => m.role), ['system', 'system', 'user', 'user']);
-  assert.equal(none[2].content, 'Company reference data: [{"source":"a.md","content":"b"}]');
+  assert.deepEqual(none.map((m) => m.role), ['system', 'system', 'system', 'user', 'user']);
+  assert.equal(none[3].content, 'Company reference data: [{"source":"a.md","content":"b"}]');
   const history = Array.from({ length: 45 }, (_, i) => ({ role: i % 2 ? 'ai' : 'user', text: String(i) }));
   const full = buildMessages({ question: '44', history, references, missingFields: ['name', 'email'] });
-  assert.match(full[3].content, /Not known.*: name, email\. Ask for at most one/);
+  assert.match(full[4].content, /Not known.*: name, email\. Ask for at most one/);
   assert.equal(plain('It starts at **$2,500**.\n- Forms & leads\n## Next'), 'It starts at $2,500.\nForms and leads\nNext');
-  assert.equal(full.length, 44);
-  assert.deepEqual([full[4], full.at(-1)], [{ role: 'assistant', content: '5' }, { role: 'user', content: '44' }]);
+  assert.equal(full.length, 45);
+  assert.deepEqual([full[5], full.at(-1)], [{ role: 'assistant', content: '5' }, { role: 'user', content: '44' }]);
 });

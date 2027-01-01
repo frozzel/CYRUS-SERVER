@@ -38,6 +38,7 @@ flowchart LR
 - **Conversation memory.** Every conversation is stored in MongoDB (the last 40 messages are sent to the model). Records expire automatically after 60 days.
 - **Lead capture while chatting.** Arwin asks visitors to type their email and phone in the chat box (spoken ones are easy to mishear) and reads them back. Name, email, phone, project goals, budget and timeline are pulled out of the conversation as they come up, including spoken emails like "dennis at example dot com." When something is missing, the model is told which fields to ask for next.
 - **Hand-off to sales.** A name with an email or phone number is enough: the lead goes into HubSpot with a summary of the chat written by GPT-6 Luna, and the team gets an email. If HubSpot or the email fails, it tries again, and the note is updated when the chat goes on.
+- **Books the consultation.** Arwin offers open times from the HubSpot scheduling page, checks a second Google Calendar for clashes, and books the phone call once the visitor says yes to the time and details. Hours, notice, details and the yes are checked by code, not by the model (`services/booking.js`). Off unless `BOOKING_ENABLED=true`. `npm run booking:check` tests the connection, and `npm run arwin:book` has 14 made-up visitors try to book.
 - **MCP server.** `/mcp` exposes HubSpot as Model Context Protocol tools (`search_contact`, `create_lead`, `create_ticket`), so any MCP-capable agent can look up contacts, create leads and open tickets.
 - **Housekeeping.** A nightly cron job clears out old generated audio files.
 
@@ -161,7 +162,7 @@ npm install
 npm run dev            # http://localhost:8080
 ```
 
-Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN` (a service key; check it with `npm run hubspot:check`), `HUBSPOT_OWNER_ID` (optional), `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`. For the HubSpot routes and the test email: `ADMIN_API_KEY` (16 characters or more; without it they stay locked).
+Environment variables: `OPENAI_API_KEY`, `AZURE_KEY`, `AZURE_REGION`, `MONGODB_URI`, `HUBSPOT_TOKEN` (a service key; check it with `npm run hubspot:check`), `HUBSPOT_OWNER_ID` (optional), `BOOKING_ENABLED`, `HUBSPOT_MEETING_SLUG` (optional), `EMAIL_USER`, `EMAIL_PASS`, `NOTIFICATION_EMAIL`, `CORS_ALLOWED_ORIGINS`, `PORT`. For the HubSpot routes and the test email: `ADMIN_API_KEY` (16 characters or more; without it they stay locked).
 
 Square (optional): `POS_PROVIDER=square`, `SQUARE_ACCESS_TOKEN`, `SQUARE_ENVIRONMENT=sandbox`, `SQUARE_LOCATION_ID`, `POS_AUTOPAY_SANDBOX`, `DEMO_SHOW_POS_CALLS`, `DEMO_SQUARE_LIVE_PRICING`. Local testing only: `SQUARE_ROUTES_ENABLED`, `ADMIN_API_KEY`.
 

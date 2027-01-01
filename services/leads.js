@@ -8,6 +8,7 @@ const axios = require('axios');
 const nodemailer = require('nodemailer');
 const Conversation = require('../models/conversations');
 const hubspot = require('./hubspot');
+const { label } = require('./booking');
 const { SUMMARY_MODEL, REASONING_EFFORT } = require('../config/models');
 
 const MINUTE = 60 * 1000;
@@ -66,6 +67,19 @@ const sendEmail = (conv, summary, hubspotLine) => transporter.sendMail({
   text: `${factsOf(conv.contact)}\n\n${summary}\n\nHubSpot: ${hubspotLine}\nConversation ID: ${conv.conversationsId}`
 });
 
+// what: 'booked', 'no calendar event' or 'unsure'
+const CALL_MAIL = {
+  booked: ['Call booked', 'Arwin booked this call. It is on your calendar.'],
+  'no calendar event': ['Call booked, but NOT on your calendar', 'HubSpot took the booking but made no calendar event. Add it yourself, and check the calendar connection in HubSpot (Settings > General > Calendar).'],
+  unsure: ['Check this call', 'HubSpot did not answer, so this call may or may not be booked. Look at your calendar, then contact the visitor. Arwin told them that the team will be in touch.']
+};
+const tellAboutCall = (conv, what, time) => transporter.sendMail({
+  from: process.env.EMAIL_USER,
+  to: process.env.NOTIFICATION_EMAIL || process.env.EMAIL_USER,
+  subject: `${CALL_MAIL[what][0]}: ${oneLine(conv.contact.name).slice(0, 80)}, ${time}`,
+  text: `${CALL_MAIL[what][1]}\n\nTime: ${time}\n${factsOf(conv.contact)}\n\nConversation ID: ${conv.conversationsId}`
+});
+
 /* ---- Sending one lead ---- */
 const emailDue = (conv) => !conv.converted;
 const hubspotDue = (conv) => hubspot.enabled() && conv.messages.length > (conv.lead?.savedMessages || 0);
@@ -95,7 +109,7 @@ async function send(conversationsId, now = new Date()) {
         // Saved at once, so a failure further on can't create the contact twice.
         await Conversation.updateOne({ conversationsId }, { $set: { hubspotLeadId: saved.id, 'lead.createdContact': saved.created } });
         const sameContact = saved.id === conv.hubspotLeadId;
-        const noteId = await hubspot.saveNote(saved.id, `Website chat with Arwin\n\n${factsOf(conv.contact)}\n\n${summary}`, sameContact ? conv.lead?.noteId : undefined);
+        const noteId = await hubspot.saveNote(saved.id, `Website chat with Arwin\n\n${factsOf(conv.contact)}${conv.booking?.status === 'booked' ? `\nCall booked: ${label(conv.booking.start)}` : ''}\n\n${summary}`, sameContact ? conv.lead?.noteId : undefined);
         Object.assign(set, { 'lead.noteId': noteId, 'lead.savedMessages': conv.messages.length });
         hubspotLine = saved.created ? 'saved as a new contact' : 'added to a contact you already had';
         console.info('Lead saved in HubSpot', { contactId: saved.id, created: saved.created });
@@ -167,4 +181,4 @@ async function sweep(now = new Date()) {
   }
 }
 
-module.exports = { afterTurn, send, sweep, reachable, transporter, MAX_TRIES };
+module.exports = { afterTurn, tellAboutCall, send, sweep, reachable, transporter, MAX_TRIES };

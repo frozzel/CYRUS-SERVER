@@ -114,6 +114,27 @@ async function saveNote(contactId, text, noteId) {
 const listOwners = async () => (await call('get', `/crm/owners/${VERSION}`)).results || [];
 const removeContact = (id) => call('delete', objects(`contacts/${id}`));
 
+/* ---- Scheduling pages ---- */
+const scheduler = (path) => `/scheduler/${VERSION}/meetings/meeting-links${path}`;
+const ZONE = 'America/New_York';
+
+const listMeetingPages = async () => (await call('get', scheduler(''))).results || [];
+
+// Start times that are still open for a call of this many minutes, oldest first.
+async function openTimes(slug, { minutes = 30, monthOffset = 0 } = {}) {
+  const data = await call('get', scheduler(`/book/availability-page/${encodeURIComponent(slug)}?timezone=${encodeURIComponent(ZONE)}&monthOffset=${monthOffset}`));
+  const byLength = data.linkAvailability?.linkAvailabilityByDuration || {};
+  const open = byLength[String(minutes * 60000)];
+  if (!open) return { times: [], lengths: Object.keys(byLength).map((ms) => ms / 60000) };
+  return { times: open.availabilities.map((a) => new Date(a.startMillisUtc)).sort((a, b) => a - b), lengths: [minutes] };
+}
+
+// The free plan's booking form has no phone question, so the phone number goes on the contact instead.
+const bookMeeting = ({ slug, start, minutes = 30, firstName, lastName, email }) => call('post', scheduler('/book'), {
+  slug, firstName, lastName, email, startTime: start.getTime(), duration: minutes * 60000, timezone: ZONE, locale: 'en-us',
+  formFields: [], legalConsentResponses: [], guestEmails: [], likelyAvailableUserIds: []
+});
+
 /* ---- Used by /api/hubspot and /mcp ---- */
 async function searchContact(email) {
   const found = await findByEmail(email);
@@ -138,4 +159,4 @@ async function createTicket({ contactId, issue, priority }) {
   });
 }
 
-module.exports = { enabled, findByEmail, saveContact, saveNote, listOwners, removeContact, reasonOf, searchContact, createLead, createTicket, VALID_PRIORITIES };
+module.exports = { enabled, findByEmail, saveContact, saveNote, listOwners, removeContact, listMeetingPages, openTimes, bookMeeting, reasonOf, searchContact, createLead, createTicket, VALID_PRIORITIES };

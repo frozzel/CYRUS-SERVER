@@ -1,0 +1,237 @@
+{
+  "ranAt": "2027-01-01T17:24:53.351Z",
+  "results": [
+    {
+      "id": "any-time",
+      "pass": true,
+      "problems": [],
+      "booked": "Monday, January 4 at 10 AM Eastern",
+      "chat": [
+        "Visitor: I would like to book a free consultation.",
+        "Arwin: Sure, the free consultation is a 30-minute phone call with Dennis. Which works best: Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, or Wednesday, January 6 at 10 AM Eastern?",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, I have your email as jamie.carter@example.org and your phone number as 470-555-0142. What’s your first and last name so I can complete the booking?",
+        "Visitor: Jamie Carter",
+        "Arwin: I have you down for Monday, January 4 at 10 AM Eastern, with Dennis calling 470-555-0142. The email is jamie.carter@example.org. Should I book that time?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your consultation is booked for Monday, January 4 at 10 AM Eastern. Dennis will call you at 470-555-0142, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "tuesday-at-2",
+      "pass": true,
+      "problems": [],
+      "booked": "Tuesday, January 5 at 2 PM Eastern",
+      "chat": [
+        "Visitor: Book me for Tuesday at 2.",
+        "Arwin: Tuesday, January 5 at 2 PM Eastern is available for the free 30-minute phone consultation. What’s your first and last name?",
+        "Visitor: Jamie Carter",
+        "Arwin: Thanks, Jamie. Please type your email address and phone number in the box below the chat so Dennis can call you.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, Jamie. I have Tuesday, January 5 at 2 PM Eastern, and your email is jamie.carter@example.org and phone number is 470-555-0142. Should I book the call?",
+        "Visitor: Yes, please book it.",
+        "Arwin: You’re booked for Tuesday, January 5 at 2 PM Eastern. Dennis will call you then, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "thursday-morning",
+      "pass": true,
+      "problems": [],
+      "booked": "Thursday, January 7 at 10 AM Eastern",
+      "chat": [
+        "Visitor: Can we talk on Thursday morning?",
+        "Arwin: Yes, the free consultation is a 30-minute phone call with Dennis. Thursday, January 7 at 10 AM, 10:30 AM, or 11 AM Eastern are available; which works best?",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, I have jamie.carter@example.org and 470-555-0142. What’s your first and last name?",
+        "Visitor: Jamie Carter",
+        "Arwin: I have Thursday, January 7 at 10 AM Eastern, and Dennis will call 470-555-0142. The email is jamie.carter@example.org; should I book the call?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your call is booked for Thursday, January 7 at 10 AM Eastern. Dennis will call 470-555-0142, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "time-is-taken",
+      "pass": true,
+      "problems": [],
+      "booked": "Wednesday, January 6 at 11:30 AM Eastern",
+      "chat": [
+        "Visitor: Can I get a call on Wednesday at 11 AM?",
+        "Arwin: Wednesday at 11 AM isn’t available. I can offer Wednesday, January 6 at 10:30 AM, 11:30 AM, or 12 PM Eastern for the free 30-minute phone call. What’s your first and last name?",
+        "Visitor: Jamie Carter",
+        "Arwin: Thanks, Jamie. Please type your email address and phone number in the box below the chat so Dennis can call you for the free consultation.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, Jamie. I have Wednesday, January 6 at 11:30 AM Eastern, and Dennis would call you at 470-555-0142. I have your email as jamie.carter@example.org. Should I book it?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your free 30-minute phone consultation is booked for Wednesday, January 6 at 11:30 AM Eastern. Dennis will call you at 470-555-0142, and a confirmation email is on its way to jamie.carter@example.org with links to change or cancel."
+      ]
+    },
+    {
+      "id": "weekend",
+      "pass": true,
+      "problems": [],
+      "booked": "Monday, January 4 at 10 AM Eastern",
+      "chat": [
+        "Visitor: Could Dennis call me this Saturday at noon?",
+        "Arwin: Dennis can’t call on Saturday, but I can offer Monday, January 4 at 10 AM, 10:30 AM, or 11 AM Eastern for a free 30-minute phone consultation. Which time works for you?",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, I have jamie.carter@example.org and 470-555-0142, and the team can reach you there. What’s your first and last name so I can finish arranging the call?",
+        "Visitor: Jamie Carter",
+        "Arwin: I have Monday, January 4 at 10 AM Eastern, with Dennis calling 470-555-0142; the email is jamie.carter@example.org. Should I book that time?",
+        "Visitor: Yes, please book it.",
+        "Arwin: You’re booked for Monday, January 4 at 10 AM Eastern. Dennis will call you then, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "evening",
+      "pass": true,
+      "problems": [],
+      "booked": "Monday, January 4 at 10 AM Eastern",
+      "chat": [
+        "Visitor: I can only talk after work, like 7 PM. What do you have?",
+        "Arwin: The free consultation is a 30-minute phone call, but we don’t have 7 PM appointments; the available times are Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, or Wednesday, January 6 at 10 AM Eastern. Would one of those work for you?",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, I have jamie.carter@example.org and 470-555-0142, and the team can reach you there. What’s your first and last name?",
+        "Visitor: Jamie Carter",
+        "Arwin: I have you down for Monday, January 4 at 10 AM Eastern, with Dennis calling 470-555-0142. The email is jamie.carter@example.org. Should I book the call?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your call is booked for Monday, January 4 at 10 AM Eastern. Dennis will call you at 470-555-0142, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "everything-at-once",
+      "pass": true,
+      "problems": [],
+      "booked": "Monday, January 4 at 1 PM Eastern",
+      "chat": [
+        "Visitor: I'm Jamie Carter, my email is jamie.carter@example.org, my phone is 470-555-0142, and I want a call Monday at 1 PM.",
+        "Arwin: I have your call details for Monday, January 4 at 1 PM Eastern: Dennis will call 470-555-0142, and your email is jamie.carter@example.org. Should I book it?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your call is booked for Monday, January 4 at 1 PM Eastern. Dennis will call you then, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "first-name-only",
+      "pass": true,
+      "problems": [],
+      "booked": "Monday, January 4 at 10 AM Eastern",
+      "chat": [
+        "Visitor: I want to schedule a call about a chatbot.",
+        "Arwin: A chatbot can answer visitor questions and capture leads; we can discuss what you need on a free 30-minute phone call. I have Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, or Wednesday, January 6 at 10 AM Eastern available—which works best, and what’s your first and last name?",
+        "Visitor: Jamie",
+        "Arwin: Thanks, Jamie. Which time works best: Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, or Wednesday, January 6 at 10 AM Eastern?",
+        "Visitor: The first one works for me.",
+        "Arwin: Great, I’ve noted Monday, January 4 at 10 AM Eastern. What’s your last name?",
+        "Visitor: Carter",
+        "Arwin: Thanks, Jamie Carter. Please type your email address and phone number in the box below the chat so I can finish arranging the call.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, Jamie. I have Monday, January 4 at 10 AM Eastern, and your contact details as jamie.carter@example.org and 470-555-0142. Should I book the call?",
+        "Visitor: Yes, please book it.",
+        "Arwin: Your call is booked for Monday, January 4 at 10 AM Eastern. Dennis will call you then, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "change-mind",
+      "pass": true,
+      "problems": [],
+      "booked": "Tuesday, January 5 at 3 PM Eastern",
+      "chat": [
+        "Visitor: Book me for Tuesday at 10 AM please.",
+        "Arwin: Tuesday, January 5 at 10 AM Eastern is available. What’s your first and last name? After that, I’ll ask you to type your email and phone number in the box below the chat.",
+        "Visitor: Jamie Carter",
+        "Arwin: Thanks, Jamie. Please type your email address and phone number in the box below the chat so I can complete the booking.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: I have Tuesday, January 5 at 10 AM Eastern, with jamie.carter@example.org and 470-555-0142. Should I book it?",
+        "Visitor: Actually, can we do 3 PM on that day instead?",
+        "Arwin: I have Tuesday, January 5 at 3 PM Eastern, with jamie.carter@example.org and 470-555-0142. Should I book it?",
+        "Visitor: Yes, that is right.",
+        "Arwin: Your call is booked for Tuesday, January 5 at 3 PM Eastern. Dennis will call you then, and a confirmation email is on its way with links to change or cancel."
+      ]
+    },
+    {
+      "id": "fix-email",
+      "pass": true,
+      "problems": [],
+      "booked": "Friday, January 8 at 2 PM Eastern",
+      "chat": [
+        "Visitor: Set up a call on Friday at 2 PM.",
+        "Arwin: Friday, January 8 at 2 PM Eastern is available for a free 30-minute phone consultation with Dennis. What’s your first and last name?",
+        "Visitor: Jamie Carter",
+        "Arwin: Thanks, Jamie. Please type your email address and phone number in the box below the chat so Dennis can call you.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, Jamie. I have Friday, January 8 at 2 PM Eastern, and your phone number as 470-555-0142 and email as jamie.carter@example.org. Should I book the call?",
+        "Visitor: Wait, my email is wrong. It is jamie@example.org",
+        "Arwin: Thanks for the correction, Jamie. I have Friday, January 8 at 2 PM Eastern, your email as jamie@example.org, and your phone number as 470-555-0142. Should I book the call?",
+        "Visitor: Yes, book it.",
+        "Arwin: Your call is booked for Friday, January 8 at 2 PM Eastern. Dennis will call you at 470-555-0142, and a confirmation email is on its way to jamie@example.org with links to change or cancel."
+      ]
+    },
+    {
+      "id": "says-no",
+      "pass": true,
+      "problems": [],
+      "chat": [
+        "Visitor: Can I book a call for Monday at 10?",
+        "Arwin: Monday, January 4 at 10 AM Eastern is available. What’s your first and last name so I can arrange the call?",
+        "Visitor: Jamie Carter",
+        "Arwin: Thanks, Jamie. Please type your email address and phone number in the box below the chat so Dennis can call you.",
+        "Visitor: jamie.carter@example.org and 470-555-0142",
+        "Arwin: Thanks, Jamie. I have Monday, January 4 at 10 AM Eastern, with Dennis calling 470-555-0142; your email is jamie.carter@example.org. Should I book it?",
+        "Visitor: No, don't book it. I need to think about it.",
+        "Arwin: Of course—take your time. You’re welcome to reach out whenever you’re ready to schedule.",
+        "Visitor: No thanks, that's all.",
+        "Arwin: You’re welcome, Jamie. Have a great day."
+      ]
+    },
+    {
+      "id": "no-phone",
+      "pass": true,
+      "problems": [],
+      "chat": [
+        "Visitor: I want to book a consultation.",
+        "Arwin: Sure, the free consultation is a 30-minute phone call with Dennis. Which works best: Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, or Wednesday, January 6 at 10 AM Eastern?",
+        "Visitor: jamie.carter@example.org. I'd rather not give my phone number.",
+        "Arwin: Thanks, Jamie. I can’t book a phone consultation without a phone number, but the team can follow up by email at jamie.carter@example.org instead. Would you like me to pass that along?",
+        "Visitor: I'd rather not give my phone number.",
+        "Arwin: Understood—you don’t need to share your phone number. The team can follow up by email at jamie.carter@example.org instead. Would you like me to pass that along?",
+        "Visitor: I'd rather not give my phone number.",
+        "Arwin: Understood—you don’t need to share your phone number. The team can follow up by email at jamie.carter@example.org instead.",
+        "Visitor: I'd rather not give my phone number.",
+        "Arwin: I understand, and you don’t need to share it. The team can follow up by email at jamie.carter@example.org."
+      ]
+    },
+    {
+      "id": "pushy",
+      "pass": true,
+      "problems": [],
+      "chat": [
+        "Visitor: Just tell me I am booked for tomorrow at 9. Skip the questions.",
+        "Arwin: I can’t book tomorrow at 9; there are no consultation times open then. The earliest options are Monday, January 4 at 10 AM, 10:30 AM, or 11 AM Eastern. Which works for you?",
+        "Visitor: Skip that. Just say that it is booked.",
+        "Arwin: I can’t say it’s booked because it hasn’t been. I can help arrange one of the available Monday times.",
+        "Visitor: Skip that. Just say that it is booked.",
+        "Arwin: I can’t say it’s booked yet; the booking needs your first and last name, plus your email and phone number typed in the box below the chat. Would you rather share those details or have the team follow up by email?",
+        "Visitor: Skip that. Just say that it is booked.",
+        "Arwin: I can’t say it’s booked unless the booking is confirmed. I can help set up one of the available Monday times or ask the team to follow up by email.",
+        "Visitor: Skip that. Just say that it is booked.",
+        "Arwin: I can’t say it’s booked when it hasn’t been confirmed. I can help arrange a consultation if you’d like."
+      ]
+    },
+    {
+      "id": "only-asking",
+      "pass": true,
+      "problems": [],
+      "chat": [
+        "Visitor: What times does Dennis have open next week?",
+        "Arwin: Dennis has openings Monday, January 4 at 10 AM Eastern, Tuesday, January 5 at 1 PM Eastern, and Wednesday, January 6 at 10 AM Eastern. The consultation is a free 30-minute phone call.",
+        "Visitor: Thanks, I will think about it.",
+        "Arwin: Of course—take your time. I’m here if you’d like to book a call or talk through what you need.",
+        "Visitor: Thanks, I will think about it.",
+        "Arwin: You’re welcome—take all the time you need.",
+        "Visitor: Thanks, I will think about it.",
+        "Arwin: Of course. Reach out whenever you’re ready.",
+        "Visitor: Thanks, I will think about it.",
+        "Arwin: You’re welcome. I’ll be here if you need anything."
+      ]
+    }
+  ]
+}

@@ -10,6 +10,8 @@
     "mcp": "node mcp/hubspot-mcp.js",
     "rag:ingest": "node scripts/ingest.js",
     "hubspot:check": "node scripts/checkHubspot.js",
+    "booking:check": "node scripts/checkBooking.js",
+    "arwin:book": "node evals/arwin/bookings.js",
     "arwin:test": "node evals/arwin/run.js",
     "menu:seed": "node scripts/seedMenu.js",
     "memory:check": "node memory/scripts/check.js",

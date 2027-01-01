@@ -1,0 +1,242 @@
+// Arwin books the free consultation: a 30-minute phone call, through the HubSpot
+// scheduling page. Off unless BOOKING_ENABLED=true.
+//
+// The model only picks a time. Everything that must never go wrong is code here:
+// the hours, the details used, a clear yes from the visitor, and one booking each.
+const Conversation = require('../models/conversations');
+const hubspot = require('./hubspot');
+
+const ZONE = 'America/New_York';
+const MINUTES = 30;
+const GAP = 15;
+const RULES = { from: 10 * 60, to: 16 * 60, noticeHours: 24 }; // Monday to Friday, 10 to 4 Eastern
+const MINUTE = 60 * 1000;
+const FRESH = MINUTE; // how long a list of open times is reused
+const MOST_A_DAY = 8; // bookings taken in 24 hours, against abuse
+
+const enabled = () => process.env.BOOKING_ENABLED === 'true' && hubspot.enabled();
+const page = () => process.env.HUBSPOT_MEETING_SLUG || 'dennis-hickox';
+
+/* ---- Times, always in Eastern ---- */
+function eastern(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date).map((x) => [x.type, x.value]));
+  return { weekday: p.weekday, date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, minute: Number(p.hour) * 60 + Number(p.minute) };
+}
+const say = (date, options) => new Intl.DateTimeFormat('en-US', { timeZone: ZONE, ...options }).format(date);
+const sayTime = (date) => say(date, { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, ' ');
+const sayDay = (date) => say(date, { weekday: 'long', month: 'long', day: 'numeric' });
+const label = (date) => `${sayDay(date)} at ${sayTime(date)} Eastern`;
+
+// What is wrong with a time, or null. The HubSpot page has the same rules; this is the second check.
+function breaks(time, now = new Date()) {
+  const { weekday, minute } = eastern(time);
+  if (['Sat', 'Sun'].includes(weekday)) return 'on a weekend';
+  if (minute < RULES.from || minute + MINUTES > RULES.to) return 'outside 10 AM to 4 PM';
+  if (time - now < RULES.noticeHours * 60 * MINUTE) return 'less than 24 hours away';
+  return null;
+}
+
+// Job interviews are on another calendar, which HubSpot can't see.
+const clashes = (time, busy) => busy.some(({ start, end }) => +time < +end + GAP * MINUTE && +time + MINUTES * MINUTE > +start - GAP * MINUTE);
+
+let cached = { at: 0, times: [] };
+async function openTimes({ now = new Date(), fresh = false } = {}) {
+  if (!fresh && now - cached.at < FRESH && now >= cached.at) return cached.times;
+  const months = await Promise.all([0, 1].map((monthOffset) => hubspot.openTimes(page(), { minutes: MINUTES, monthOffset })));
+  const all = [...new Map(months.flatMap((m) => m.times).map((t) => [+t, t])).values()].sort((a, b) => a - b).filter((t) => !breaks(t, now));
+  let busy = [];
+  if (all.length) {
+    // If this calendar can't be read, nothing is offered: better than double-booking an interview.
+    const calendar = require('../memory/services/calendar').getCalendar();
+    if (calendar) busy = await calendar.busy(new Date(+all[0] - 60 * MINUTE), new Date(+all.at(-1) + 90 * MINUTE));
+  }
+  cached = { at: +now, times: all.filter((t) => !clashes(t, busy)) };
+  return cached.times;
+}
+
+/* ---- What the visitor said ---- */
+const YES = /\b(?:yes|yeah|yep|yup|sure|correct|that['’]?s right|right|ok|okay|perfect|great|confirm(?:ed)?|go ahead|book it|please do|sounds (?:good|great|right)|(?:that|it) works|works for me|absolutely|definitely|looks good|all good)\b/i;
+const NO = /\b(?:no|nope|not|don['’]?t|wait|hold on|actually|change|different|another|instead|wrong|incorrect|cancel|maybe|later)\b/i;
+const saidYes = (text) => { const t = String(text || '').replace(/\bno (?:problem|worries)\b/gi, ''); return YES.test(t) && !NO.test(t) && !t.includes('?'); };
+
+// A claim that a call is booked. "Once the call is booked" is not one.
+const CLAIM = /(?<!\b(?:once|when|after|if|until|before)\b[^.?!]{0,40})\b(?:you(?:['’]re| are) (?:all )?(?:set|booked|confirmed|scheduled)|(?:I(?:['’]ve| have)|we(?:['’]ve| have)) (?:booked|scheduled|reserved)|(?:appointment|consultation|call|meeting) (?:is|has been|is now) (?:booked|scheduled|confirmed|set))\b/i;
+const claimsBooked = (reply) => CLAIM.test(reply);
+
+/* ---- The tools ---- */
+const tools = [
+  { type: 'function', function: {
+    name: 'find_times',
+    description: 'Looks up open times for the free 30-minute phone consultation. Call it before you mention any time. Without a date it returns a few good options.',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      date: { type: 'string', description: 'The day the visitor asked for, as YYYY-MM-DD in Eastern time' },
+      time: { type: 'string', description: 'The start time they asked for, as HH:MM in 24-hour Eastern time' },
+      part: { type: 'string', enum: ['morning', 'afternoon'] }
+    } }
+  } },
+  { type: 'function', function: {
+    name: 'book_call',
+    description: 'Books the call for the visitor. Call it as soon as they have picked a time: it says what is missing, or what to read back to them. Call it again with the same id after they say yes. Only the answer "booked" means that it is booked.',
+    parameters: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', description: 'The id of the time, exactly as find_times gave it' } } }
+  } }
+];
+
+function rules(conv, now = new Date()) {
+  const days = [];
+  for (let i = 1; i <= 21; i += 1) {
+    const day = new Date(+now + i * 24 * 60 * MINUTE);
+    const e = eastern(day);
+    if (!['Sat', 'Sun'].includes(e.weekday)) days.push(`${e.weekday} ${e.date}`);
+  }
+  // The ids are not in the chat, so they are given again here.
+  const id = (date) => `${label(date)} (id ${date.toISOString()})`;
+  const offered = (conv.booking?.offered || []).filter((t) => t > now);
+  const waiting = conv.booking?.asked && new Date(conv.booking.asked.split('|')[0]);
+  const known = [
+    offered.length && `Times you offered last: ${offered.map(id).join('; ')}.`,
+    waiting > now && `You asked whether to book ${id(waiting)}. If they say yes, call book_call with that id now.`
+  ].filter(Boolean).join(' ');
+  const booked = conv.booking?.status === 'booked' && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one.`;
+  return [
+    `You can book the free consultation yourself. It is a 30-minute phone call: Dennis calls the visitor. It is phone only, never video. Times are Monday to Friday, 10 AM to 4 PM Eastern, at least 24 hours ahead. It is now ${sayDay(now)}, ${eastern(now).date}, ${sayTime(now)} Eastern. The coming weekdays: ${days.join(', ')}.`,
+    booked || 'When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead. Once they have picked a time, or switched to another one, call book_call in the same reply, and do what its answer says. Do not ask whether to book it before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.',
+    ...(known && !booked ? [known] : [])
+  ].join('\n');
+}
+
+const NEEDED = { name: 'first and last name', email: 'email address', phone: 'phone number' };
+function missingFrom(contact = {}) {
+  const missing = [];
+  if (String(contact.name || '').trim().split(/\s+/).filter(Boolean).length < 2) missing.push(contact.name ? 'last name' : NEEDED.name);
+  if (!contact.email) missing.push(NEEDED.email);
+  if (!contact.phone) missing.push(NEEDED.phone);
+  return missing;
+}
+
+/* ---- The database ---- */
+const database = {
+  save: (conv, set) => Conversation.updateOne({ conversationsId: conv.conversationsId }, { $set: set }),
+  // Only one request can be booking for this visitor.
+  claim: async (conv) => Boolean(await Conversation.findOneAndUpdate(
+    { conversationsId: conv.conversationsId, 'booking.status': { $nin: ['booking', 'booked', 'unsure'] } },
+    { $set: { 'booking.status': 'booking' } }
+  )),
+  // Too many today, or this email already has a call coming up.
+  refused: async (conv, now) => (await Conversation.countDocuments({ 'booking.bookedAt': { $gt: new Date(+now - 24 * 60 * MINUTE) } })) >= MOST_A_DAY
+    || Boolean(await Conversation.exists({ 'contact.email': conv.contact.email, 'booking.status': 'booked', 'booking.start': { $gt: now } }))
+};
+
+const FOLLOW_UP = 'Say that you could not book it from here, and that the team will reach out to set the time. Do not say that it is booked.';
+
+// The booking helper for one visitor: { tools, rules, run, booked }.
+function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = database, notify, clock = () => new Date() } = {}) {
+  const option = (date) => ({ id: date.toISOString(), say: label(date) });
+  const remember = async (fields) => {
+    const set = Object.fromEntries(Object.entries(fields).map(([k, v]) => [`booking.${k}`, v]));
+    for (const [k, v] of Object.entries(set)) conv.set(k, v);
+    await db.save(conv, set);
+  };
+
+  async function findTimes({ date, time, part }) {
+    const now = clock();
+    const open = await times({ now });
+    if (!open.length) return { times: [], note: `There are no open times right now. ${FOLLOW_UP}` };
+    const inPart = (t) => !part || (part === 'morning') === (eastern(t).minute < 12 * 60);
+    if (date) {
+      const day = open.filter((t) => eastern(t).date === date);
+      const exact = time && day.find((t) => eastern(t).time === time);
+      if (exact) return { requested: 'open', times: [option(exact)], note: 'If they want this time, call book_call with this id now, before you answer. It tells you what to ask, so they only have to say yes once.' };
+      const near = day.filter(inPart);
+      if (near.length) return { ...(time && { requested: 'not open' }), times: near.slice(0, 12).map(option), note: 'Offer two or three of these, not all of them.' };
+      const later = open.filter((t) => eastern(t).date > date && inPart(t));
+      return { requested: 'nothing open that day', times: (later.length ? later : open).slice(0, 3).map(option) };
+    }
+    const fits = open.filter((t) => inPart(t) && (!time || eastern(t).time === time));
+    if (!fits.length) return { requested: 'not open', times: open.slice(0, 3).map(option) };
+    // One for each of the next days, turning between morning and afternoon.
+    const picks = [];
+    for (const day of [...new Set(fits.map((t) => eastern(t).date))].slice(0, 3)) {
+      const all = fits.filter((t) => eastern(t).date === day);
+      picks.push((picks.length % 2 ? all.find((t) => eastern(t).minute >= 13 * 60) : null) || all[0]);
+    }
+    return { times: picks.map(option) };
+  }
+
+  async function bookCall({ id }) {
+    const now = clock();
+    const { status, start: bookedFor } = conv.booking || {};
+    if (status === 'booked') return { answer: 'already booked', time: label(bookedFor), note: 'They can change or cancel it with the links in the confirmation email.' };
+    if (status === 'unsure' || status === 'booking') return { answer: 'not booked', note: FOLLOW_UP };
+
+    const start = new Date(id);
+    const open = async (fresh) => (await times({ now, fresh })).some((t) => +t === +start);
+    if (Number.isNaN(+start) || breaks(start, now) || !(await open())) return { answer: 'not open', note: 'That time is not open. Call find_times and offer others.' };
+    const missing = missingFrom(conv.contact);
+    if (missing.length) return { answer: 'missing details', missing, note: 'Ask for these, without repeating the ones you have. Email and phone are typed in the box below the chat.' };
+
+    // The visitor has to say yes to this time and these details, in the message right after they were read out.
+    const { name, email, phone } = conv.contact;
+    const details = `${start.toISOString()}|${name}|${email}|${phone}`;
+    const turn = conv.messages.filter((m) => m.role === 'user').length;
+    const latest = conv.messages.filter((m) => m.role === 'user').at(-1)?.text;
+    const asked = conv.booking?.asked === details && turn === conv.booking.askedAt + 1;
+    if (!asked || !saidYes(latest)) {
+      await remember({ asked: details, askedAt: turn });
+      return { answer: 'ask for a yes', time: label(start), name, email, phone, note: 'Not booked yet. Read back the day, time, phone number and email in one or two short sentences, and ask if you should book it.' };
+    }
+
+    if (await db.refused(conv, now)) return { answer: 'not booked', note: FOLLOW_UP };
+    if (!(await open(true))) return { answer: 'not open', note: 'Someone just took that time. Call find_times and offer others.' };
+    if (!(await db.claim(conv))) return { answer: 'not booked', note: FOLLOW_UP };
+    conv.set('booking.status', 'booking');
+    const [firstName, ...rest] = name.trim().split(/\s+/);
+    try {
+      const meeting = await book({ slug: page(), start, minutes: MINUTES, firstName, lastName: rest.join(' '), email });
+      await remember({ status: 'booked', start, bookedAt: now, eventId: meeting.calendarEventId || '' });
+      cached.at = 0;
+      const onCalendar = Boolean(meeting.calendarEventId) && !meeting.isOffline;
+      console.info('Call booked', { start: start.toISOString(), onCalendar });
+      await tell(onCalendar ? 'booked' : 'no calendar event', start);
+      return { answer: 'booked', time: label(start), note: 'Tell them that it is booked, that Dennis will call them at that time, and that a confirmation email is on its way with links to change or cancel.' };
+    } catch (err) {
+      const code = err.response?.status;
+      console.error('Call not booked:', hubspot.reasonOf(err));
+      if (code >= 400 && code < 500) { // HubSpot said no, so nothing was made
+        cached.at = 0;
+        await remember({ status: 'failed' });
+        return { answer: 'not booked', note: 'HubSpot did not take that time. Call find_times and offer others, or say that the team will reach out to set the time.' };
+      }
+      // No clear answer: it may have been booked, so it is never tried twice.
+      await remember({ status: 'unsure', start });
+      await tell('unsure', start);
+      return { answer: 'not booked', note: FOLLOW_UP };
+    }
+  }
+
+  // Dennis needs the phone number, and the calendar event does not have it.
+  async function tell(what, start) {
+    try { await (notify || require('./leads').tellAboutCall)(conv, what, label(start)); } catch (err) { console.error('Call email failed:', err.code || err.message); }
+  }
+
+  return {
+    tools,
+    rules: () => rules(conv, clock()),
+    booked: () => conv.booking?.status === 'booked',
+    async run(name, args) {
+      try {
+        if (name === 'find_times') {
+          const found = await findTimes(args);
+          if (found.times.length) await remember({ offered: found.times.map((t) => new Date(t.id)) });
+          return found;
+        }
+        if (name === 'book_call') return await bookCall(args);
+        return { error: 'There is no such tool' };
+      } catch (err) {
+        console.error(`${name} failed:`, hubspot.reasonOf(err));
+        return { answer: 'not booked', times: [], note: `The calendar could not be reached. ${FOLLOW_UP}` };
+      }
+    }
+  };
+}
+
+module.exports = { enabled, forVisitor, openTimes, breaks, clashes, saidYes, claimsBooked, label, eastern, missingFrom, MINUTES, page };

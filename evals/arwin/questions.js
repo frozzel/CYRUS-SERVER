@@ -9,14 +9,14 @@ const user = (text) => ({ role: 'user', text });
 const ai = (text) => ({ role: 'ai', text });
 // From a real chat on December 31. Long answers before a short question used to hide the right facts.
 const PLUMBER = [user('I run a plumbing company and we keep missing leads after hours.'), ai("An AI chat assistant could answer common questions after hours, capture callers' details, and send your team a summary so leads don't go cold. It starts at $2,500, with a fixed quote after a free consultation.")];
-const AUTOMATION = [PLUMBER[0], ai('Slow after-hours replies can let plumbing jobs slip to competitors. Our lead response automation can send an immediate reply, alert your team, capture details in your CRM, and follow up automatically. It starts at $1,500.')];
+const AUTOMATION = [PLUMBER[0], ai('Slow after-hours replies can let plumbing jobs slip to competitors. Our lead response automation can send an immediate reply, alert your team, capture details in your CRM, and follow up automatically. It starts at $2,500.')];
 const price = (id, ask, old, approved) => ({ id, group: 'Prices', ask, price: { old, approved } });
 
 module.exports = [
   price('price-chat', 'What does an AI chat assistant cost?', 3500, 2500),
   price('price-voice', 'How much is a voice assistant with a talking avatar like you?', 7500, 7500),
-  price('price-leads', 'What would you charge to follow up automatically with the leads from my website?', null, 1500),
-  price('price-integration', 'What does it cost to connect my website form to my CRM?', 1500, 1000),
+  price('price-leads', 'What would you charge to follow up automatically with the leads from my website?', null, 2500),
+  price('price-integration', 'What does it cost to connect my website form to my CRM?', 1500, 2500),
   price('price-documents', 'How much to have AI pull the data out of our invoices?', null, 2500),
   price('price-script', 'What is the price for a small Python script that cleans up a spreadsheet every week?', null, 500),
   price('price-repair', 'My website is broken. What do you charge to repair it?', 100, 100),

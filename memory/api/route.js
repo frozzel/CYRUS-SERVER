@@ -8,7 +8,7 @@ const realServices = require('../services');
 const { safeMessage } = require('../services/errors');
 const { MAX_BYTES } = require('../services/files');
 const { validate } = require('../mcp/validate');
-const { STATUSES, WORK_MODES, POST_STATUSES } = require('../models/fields');
+const { STATUSES, WORK_MODES, POST_STATUSES, SEGMENTS, STAGES } = require('../models/fields');
 const { createSignIn, signOut, requireSignIn } = require('./session');
 
 const PAGE = path.join(__dirname, '..', 'dashboard');
@@ -31,6 +31,12 @@ const PAYMENT = object({ weekEnding: text, submitted: text, confirmation: text, 
 const POST = { topic: text, status: { type: 'string', enum: POST_STATUSES }, text, url: text, postedAt: text, ideasUrl: text, notes: text };
 const NEW_POST = object(POST, ['topic']);
 const POST_CHANGE = object(POST);
+const PROSPECT = {
+  segment: { type: 'string', enum: SEGMENTS }, stage: { type: 'string', enum: STAGES }, website: text, location: text, size: text, problem: text, evidenceUrl: text,
+  systems: text, offer: text, quote: { type: 'number' }, closedReason: text, note: text
+};
+const NEW_PROSPECT = object({ name: text, ...PROSPECT }, ['name', 'segment']);
+const PROSPECT_CHANGE = object(PROSPECT);
 const FACT = object({ find: text, replace: text }, ['find', 'replace']);
 const FOLLOW_UP = object({
   action: { type: 'string', enum: ['set', 'done'] }, opportunityId: text, contactId: text, what: text, inWorkingDays: { type: 'integer' }
@@ -111,6 +117,9 @@ function createRouter({ connect = db.connect, services = realServices } = {}) {
   api.get('/companies', answer('companies', () => services.listCompanies()));
   api.post('/companies', answer('add company', (req) => services.saveCompany({ ...validate(NEW_COMPANY, req.body || {}), careful: true })));
   api.post('/companies/:id', answer('change company', (req) => services.saveCompany({ ...validate(COMPANY_CHANGE, req.body || {}), companyId: req.params.id, careful: true })));
+  api.get('/clients', answer('clients', () => services.getProspects()));
+  api.post('/clients', answer('add client company', (req) => services.saveProspect({ ...validate(NEW_PROSPECT, req.body || {}), loggedBy: BY })));
+  api.post('/clients/:id', answer('change client company', (req) => services.saveProspect({ ...validate(PROSPECT_CHANGE, req.body || {}), prospectId: req.params.id, loggedBy: BY })));
   api.get('/resumes', answer('resumes', () => services.listResumes()));
   api.get('/posts', answer('posts', () => services.listPosts()));
   api.post('/posts', answer('add post', (req) => services.savePost({ ...validate(NEW_POST, req.body || {}), loggedBy: BY })));

@@ -1,6 +1,6 @@
 // Joins two records of the same person. Everything moves to the one that is
 // kept, repeats are dropped, and the other record is removed.
-const { Contact, Opportunity, Event, FollowUp } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, Prospect } = require('../models');
 const log = require('../log');
 const { saveFollowUp } = require('./followUps');
 const { samePerson, isShortened } = require('./names');
@@ -46,6 +46,8 @@ async function mergeContacts({ keep, remove, save = false, evenIfNamesDiffer = f
   for (const f of await FollowUp.find({ contactId: remove })) { f.contactId = keep; await f.save(); } // the closed ones, for the history
   await Opportunity.updateMany({ contactIds: remove }, { $addToSet: { contactIds: keep } });
   await Opportunity.updateMany({ contactIds: remove }, { $pull: { contactIds: remove } });
+  await Prospect.updateMany({ contactIds: remove }, { $addToSet: { contactIds: keep } });
+  await Prospect.updateMany({ contactIds: remove }, { $pull: { contactIds: remove } });
 
   kept.name = plan.name;
   for (const field of ['company', 'title', 'phone', 'linkedinUrl', 'requestedAt', 'connectedAt']) if (!kept[field] && gone[field]) kept[field] = gone[field];

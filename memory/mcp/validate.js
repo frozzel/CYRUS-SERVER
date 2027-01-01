@@ -6,6 +6,7 @@ const isType = {
   string: (v) => typeof v === 'string',
   boolean: (v) => typeof v === 'boolean',
   integer: (v) => Number.isInteger(v),
+  number: (v) => Number.isFinite(v),
   array: (v) => Array.isArray(v),
   object: (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 };

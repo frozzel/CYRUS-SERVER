@@ -12,7 +12,7 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company, Post, StoredFile } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Posting, Company, Post, Prospect, StoredFile } = require('../models');
 const { saveFile, mergeContacts } = require('../services');
 const { createRouter } = require('../mcp/route');
 const { MIN_LENGTH } = require('../mcp/auth');
@@ -55,6 +55,7 @@ async function cleanUp() {
   await UiFiling.deleteOne({ _id: TEST_WEEK });
   await Posting.deleteMany({ loggedBy: TAG });
   await Company.deleteMany({ name: COMPANY });
+  await Prospect.deleteMany({ name: COMPANY });
   await Post.deleteMany({ loggedBy: TAG });
   if (runId) await InboxRun.deleteOne({ _id: runId });
 }
@@ -230,6 +231,24 @@ async function cleanUp() {
       const { companiesChecked, notOnTheList } = await call('save_found_jobs', { companiesChecked: [COMPANY, 'Zz Nobody'], skill: TAG });
       expect(companiesChecked === 1 && notOnTheList.length === 1 && !await due(), 'It is still due after it was checked');
       expect((await Company.find({ name: COMPANY }).lean())[0]?.notes === 'again', 'The change was not saved');
+    });
+    await check('save_prospect follows a client company from found to won', async () => {
+      const person = { name: 'Zz Client Person', company: COMPANY, track: 'client', skill: TAG };
+      const { contactId } = await call('save_contact', { ...person, connection: 'suggested', message: 'Hello' });
+      const { prospectId, stage } = await call('save_prospect', { name: COMPANY, segment: 'venue', website: 'zz-mcp-check.test', problem: 'Test', contactId, skill: TAG });
+      expect(stage === 'found', `It starts as ${stage}`);
+      const again = await call('save_prospect', { name: `${COMPANY}, Inc.`, segment: 'venue', skill: TAG }).then(() => 'it was allowed', (err) => err.message);
+      expect(/already in the client list/.test(again), `Saved twice: ${again}`);
+      const now = async () => { const all = await call('get_prospects'); return { ...[...all.companies, ...all.closed].find((c) => c.prospectId === prospectId), requests: all.requests }; };
+      const before = (await now()).requests.last7Days;
+      await call('save_contact', { contactId, connection: 'pending', message: 'Hello', skill: TAG });
+      const sent = await now();
+      expect(sent.stage === 'contacted' && sent.requests.last7Days === before + 1, `After a request it is ${sent.stage}, with ${sent.requests.last7Days - before} more counted`);
+      await call('log_event', { source: 'manual', sourceId: `${TAG}-client`, at: new Date().toISOString(), kind: 'message', channel: 'linkedin', direction: 'in', triage: 'act_on', contactId, summary: 'Test reply', skill: TAG });
+      expect((await now()).stage === 'talking', 'A reply should move it to talking');
+      expect((await call('save_prospect', { prospectId, stage: 'quoted', skill: TAG })).missing?.length === 1, 'A quote without a price should be listed as missing');
+      await call('save_prospect', { prospectId, stage: 'won', quote: 2500, skill: TAG });
+      expect((await now()).quote === 2500 && (await now()).stage === 'won', 'The price or the stage was not saved');
     });
     await check('save_post keeps a draft, then marks it live once', async () => {
       const { postId } = await call('save_post', { topic: `${TAG} post`, text: 'Hello', skill: TAG });

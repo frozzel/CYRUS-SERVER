@@ -1,6 +1,6 @@
 // The tools an AI assistant sees. Each one checks its input and calls the
 // shared logic in memory/services; no rules live here.
-const { TRACKS, SOURCES, CHANNELS, STATUSES, WORK_MODES, POST_STATUSES } = require('../models/fields');
+const { TRACKS, SEGMENTS, STAGES, SOURCES, CHANNELS, STATUSES, WORK_MODES, POST_STATUSES } = require('../models/fields');
 
 const text = (description, extra) => ({ type: 'string', description, ...extra });
 const count = (description) => ({ type: 'integer', description });
@@ -50,6 +50,30 @@ const TOOLS = [
     readOnly: true,
     inputSchema: object({ track: text('"job" (default) or "client"', { enum: TRACKS }) }),
     run: (services, { track } = {}) => services.getNetwork({ track })
+  },
+  {
+    name: 'get_prospects',
+    title: 'See the client companies',
+    description: 'Companies that could become Cyrus Group clients, apart from the job search: where each one stands, its people with any draft waiting for his yes, the last message, and what is missing. Also how many LinkedIn requests may still go out (requests.clientLeftToday; the 7-day limit covers the job search too), and the results so far for each kind of company. Use it before looking for new companies, so none is suggested twice: closed lists the ones that are won, lost or skipped. peopleWithoutCompany are client contacts whose company is not saved yet.',
+    readOnly: true,
+    inputSchema: object({}),
+    run: (services) => services.getProspects()
+  },
+  {
+    name: 'save_prospect',
+    title: 'Save a client company',
+    description: 'Add a company that could become a client, or change one. Without a prospectId it adds a new one, which needs a name and a segment. Save the person first with save_contact and track "client", then give the contactId here. The stage moves by itself to "contacted" when a request or message goes out, and to "talking" when they reply, so set only the later ones: "call_booked", "quoted" (with the price), "won", "lost" or "skipped" (with the reason). Write only what was seen on their own pages or what Dennis says, never a guess.',
+    inputSchema: object({
+      prospectId: text('From get_prospects, to change a saved company'), name: text('Company name'),
+      segment: text('What kind of company', { enum: SEGMENTS }),
+      website: text('Its website'), location: text('City and state'), size: text('Number of people as shown, with the source, e.g. "11-50 (LinkedIn)"'),
+      problem: text('The one specific thing that was seen and could be fixed, e.g. "The quote form does not say when someone will answer"'),
+      evidenceUrl: text('The page where it was seen'), systems: text('Tools they visibly use, e.g. "HubSpot form"'),
+      offer: text('What was offered or quoted'), quote: { type: 'number', description: 'The price in dollars, only as Dennis set it' },
+      stage: text('Where it stands', { enum: STAGES }), closedReason: text('Why it was lost or skipped'),
+      contactId: text('A client contact at this company'), note: text('One fact worth remembering. It is added with today\'s date'), skill
+    }),
+    run: (services, { skill: loggedBy = 'chat', ...input }) => services.saveProspect({ ...input, loggedBy })
   },
   {
     name: 'log_event',

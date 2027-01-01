@@ -483,6 +483,105 @@ function confirmFeed(saved) {
       h('button', { type: 'button', onclick: (e) => change(e.currentTarget, `/companies/${encodeURIComponent(saved.companyId)}`, { feed: 'none' }, 'Feed removed. Its careers page is checked every week instead.', open) }, 'No, another company')));
 }
 
+/* ---- Clients ---- */
+const STAGE_LABELS = { found: 'To contact', contacted: 'Contacted', talking: 'Talking', call_booked: 'Call booked', quoted: 'Quoted', won: 'Won', lost: 'Lost', skipped: 'Skipped' };
+const STAGE_TONES = { found: 'accent', contacted: 'waiting', talking: 'fresh', call_booked: 'fresh', quoted: 'fresh', won: 'fresh' };
+const SEGMENT_LABELS = { distributor: 'Distributor', manufacturer: 'Manufacturer', caterer: 'Caterer', venue: 'Event venue', agency: 'Agency', other: 'Other' };
+const RESULT_STEPS = [['companies', 'Companies'], ['contacted', 'Contacted'], ['accepted', 'Accepted'], ['replied', 'Replied'], ['call', 'Calls'], ['quoted', 'Quoted'], ['won', 'Won']];
+const dollars = (n) => `$${Number(n).toLocaleString('en-US')}`;
+const clientLink = (c) => h('button', { cls: 'link', type: 'button', onclick: () => { location.hash = `client/${c.prospectId}`; } }, c.name);
+const stageTag = (stage) => h('span', { cls: `tag ${STAGE_TONES[stage] || 'plain'}` }, STAGE_LABELS[stage]);
+let clientsView = { segment: '', search: '' };
+
+async function clients() {
+  const { requests: r, results, companies: open, closed, peopleWithoutCompany } = await api('/clients');
+  const list = h('div', { cls: 'sections' });
+  const matches = (c) => (!clientsView.segment || c.segment === clientsView.segment)
+    && clientsView.search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => [c.name, c.location, c.problem, ...c.people.map((p) => p.name)].join(' ').toLowerCase().includes(w));
+  const who = (c) => c.people.map((p) => h('div', {}, personLink(p), h('span', { cls: 'soft small' }, ` ${CONNECTIONS[p.connection] || 'Not connected'}`)));
+  const table = (found) => h('div', { cls: 'table' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['Company', 'Stage', 'People', 'Last message', 'Next'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, found.map((c) => h('tr', {},
+      h('td', {}, h('strong', {}, clientLink(c)), h('div', { cls: 'soft small' }, [SEGMENT_LABELS[c.segment], c.location].filter(Boolean).join(' · ')), c.problem && h('p', { cls: 'small' }, c.problem)),
+      h('td', {}, stageTag(c.stage), c.quote !== undefined && h('div', { cls: 'num small' }, dollars(c.quote)), c.missing && h('p', { cls: 'error small' }, `Missing: ${c.missing.join(', ')}`)),
+      h('td', { cls: 'small', 'data-label': 'People' }, c.people.length ? who(c) : 'No one yet'),
+      h('td', { cls: 'small', 'data-label': 'Last message' }, c.lastTalk ? `${c.lastTalk.direction === 'in' ? 'They wrote' : 'You wrote'} ${shortDay(c.lastTalk.at)}` : 'None'),
+      h('td', { cls: 'small', 'data-label': 'Next' }, c.followUpDue ? `Follow up ${shortDay(c.followUpDue)}` : c.closedReason || ''))))));
+  const draw = () => {
+    const [now, over] = [open.filter(matches), closed.filter(matches)];
+    list.replaceChildren(...[
+      now.length ? table(now) : h('p', { cls: 'empty' }, open.length ? 'No open company matches.' : 'No companies yet. The daily client search adds them.'),
+      over.length > 0 && h('details', { cls: 'card' }, h('summary', {}, `Won, lost and skipped (${over.length})`), table(over))
+    ].filter(Boolean));
+  };
+  draw();
+  const segments = ['', ...Object.keys(SEGMENT_LABELS).filter((s) => [...open, ...closed].some((c) => c.segment === s))];
+  const filters = segments.map((segment) => h('button', {
+    type: 'button', 'aria-pressed': String(clientsView.segment === segment),
+    onclick: (e) => { clientsView.segment = segment; filters.forEach((f) => f.setAttribute('aria-pressed', String(f === e.currentTarget))); draw(); }
+  }, `${SEGMENT_LABELS[segment] || 'All'} (${open.filter((c) => !segment || c.segment === segment).length})`));
+  const share = (row, step) => (step !== 'companies' && step !== 'contacted' && row.contacted ? h('span', { cls: 'soft small' }, ` ${Math.round((100 * row[step]) / row.contacted)}%`) : '');
+  return [
+    h('div', { cls: 'lead' }, h('h1', {}, 'Clients'),
+      h('p', { cls: 'soft' }, `${count(r.last7Days, 'LinkedIn request')} in the last 7 days, out of ${r.limit7Days}: ${r.client7Days} to clients and ${r.job7Days} for the job search. ${r.clientLeftToday ? `${r.clientLeftToday} more can go to clients today.` : 'No more to clients today.'}`),
+      (results.all.quotedOpen > 0 || results.all.wonValue > 0) && h('p', {}, `${dollars(results.all.quotedOpen)} quoted and waiting, ${dollars(results.all.wonValue)} won.`),
+      h('div', { cls: 'actions' }, h('button', { type: 'button', onclick: () => showClientForm() }, 'Add company'))),
+    results.all.companies > 0 && h('section', {}, h('h2', {}, 'Results so far'), h('div', { cls: 'table' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Kind'), RESULT_STEPS.map(([, label]) => h('th', { scope: 'col' }, label)))),
+      h('tbody', {}, Object.entries(results).map(([segment, row]) => h('tr', {}, h('td', {}, h('strong', {}, SEGMENT_LABELS[segment] || 'All')),
+        RESULT_STEPS.map(([step, label]) => h('td', { cls: 'num', 'data-label': label }, row[step], share(row, step)))))))), h('p', { cls: 'soft small' }, 'Percentages are out of the companies you contacted.')),
+    h('div', { cls: 'filters' }, filters, h('input', { type: 'search', placeholder: 'Company, person or place', 'aria-label': 'Search clients', value: clientsView.search, oninput: (e) => { clientsView.search = e.target.value; draw(); } })),
+    list,
+    block('Client contacts without a company here', rows(peopleWithoutCompany.map((p) => h('li', {}, h('span', { cls: 'soft small' }, CONNECTIONS[p.connection] || 'Not connected'), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, p.company))))))
+  ];
+}
+
+async function showClient(id) {
+  let c;
+  try { const all = await api('/clients'); c = [...all.companies, ...all.closed].find((one) => one.prospectId === id); } catch (err) { say(err.message); return; }
+  if (!c) { say('That company is not on the client list.'); return; }
+  const fact = (label, value) => value && [h('dt', {}, label), h('dd', { cls: 'pre' }, value)];
+  openSheet(c.name,
+    h('p', { cls: 'soft' }, [SEGMENT_LABELS[c.segment], c.location, c.size].filter(Boolean).join(' · ')),
+    h('div', { cls: 'actions' }, stageTag(c.stage), c.stageSince && h('span', { cls: 'soft small' }, `since ${shortDay(c.stageSince)}`), h('button', { type: 'button', onclick: () => showClientForm(c) }, 'Edit or change stage')),
+    c.missing && h('p', { cls: 'card warn' }, `Still missing: ${c.missing.join(', ')}.`),
+    h('dl', { cls: 'card facts' }, fact('What could be fixed', c.problem), fact('Seen at', c.evidenceUrl && site(c.evidenceUrl)), fact('Website', c.website && site(c.website)), fact('Tools they use', c.systems),
+      fact('Offer', c.offer), fact('Price', c.quote !== undefined && dollars(c.quote)), fact('Why it ended', c.closedReason), fact('Follow up', c.followUpDue && shortDay(c.followUpDue)), fact('Last message', c.lastTalk?.summary)),
+    block('People', rows(c.people.map((p) => h('li', {}, h('span', { cls: 'soft small' }, CONNECTIONS[p.connection] || 'Not connected'), h('div', {}, h('strong', {}, personLink(p)), h('p', { cls: 'soft' }, p.title), p.draft && h('p', { cls: 'pre' }, p.draft)), link(p.linkedinUrl, 'LinkedIn')))), 'No one is saved there yet. Ask Claude to find the right person.'),
+    c.notes && h('section', {}, h('h2', {}, 'Notes'), h('p', { cls: 'card pre' }, c.notes)));
+}
+
+const CLIENT_FORM = [['name', 'Company'], ['segment', 'Kind', 'choice', SEGMENT_LABELS], ['stage', 'Stage', 'choice', STAGE_LABELS], ['quote', 'Price in dollars', 'number'], ['closedReason', 'Why it ended, if it did', 'wide'], ['problem', 'What could be fixed', 'long', '600'], ['offer', 'What you offered', 'wide'],
+  ['website', 'Website'], ['location', 'Place'], ['size', 'Number of people'], ['systems', 'Tools they use'], ['note', 'Add a note', 'long', '500']];
+
+function showClientForm(c) {
+  const before = { segment: 'distributor', stage: 'found', ...c };
+  const inputs = {};
+  const problem = h('p', { cls: 'error', role: 'alert' });
+  const fields = CLIENT_FORM.filter(([name]) => !c || name !== 'name').map(([name, label, kind, extra]) => {
+    const now = before[name] ?? '';
+    inputs[name] = kind === 'choice' ? h('select', { name }, Object.entries(extra).map(([v, words]) => h('option', { value: v, selected: v === now }, words)))
+      : kind === 'long' ? h('textarea', { name, value: now, maxlength: extra })
+        : h('input', { name, type: kind === 'number' ? 'number' : 'text', min: kind === 'number' && '0', step: kind === 'number' && 'any', value: String(now), required: name === 'name' });
+    return h('label', { cls: ['wide', 'long'].includes(kind) && 'wide' }, label, inputs[name]);
+  });
+  const save = h('button', { cls: 'main' }, c ? 'Save' : 'Add company');
+  openSheet(c ? `Edit ${c.name}` : 'Add a client company', h('form', { cls: 'card', onsubmit: async (e) => {
+    e.preventDefault();
+    // Only what changed is sent. An emptied box is left as it was, so nothing is erased by accident.
+    const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]).filter(([name, value]) => value && (value !== String(before[name] ?? '') || (!c && ['segment', 'stage'].includes(name)))));
+    if (body.quote) body.quote = Number(body.quote);
+    if (!Object.keys(body).length) { problem.textContent = 'Nothing has changed.'; return; }
+    save.disabled = true;
+    try {
+      const saved = await api(c ? `/clients/${encodeURIComponent(c.prospectId)}` : '/clients', body);
+      if (page === 'clients') await show();
+      if (location.hash === `#client/${saved.prospectId}`) await showClient(saved.prospectId); else location.hash = `client/${saved.prospectId}`;
+      say(saved.warning || (saved.missing ? `Saved. Still missing: ${saved.missing.join(', ')}.` : 'Saved.'));
+    } catch (err) { problem.textContent = err.message; save.disabled = false; }
+  } }, h('div', { cls: 'form' }, fields), problem, h('div', { cls: 'actions' }, save)));
+}
+
 /* ---- Profile ---- */
 // Shows **bold** and links, added as text like everything else.
 function rich(words) {
@@ -539,6 +638,7 @@ const ICONS = [
   [/^jobs$/i, 'M4 8h16v11H4ZM9 8V5h6v3M4 13h16'],
   [/^people$/i, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.5 2.5-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2.3.7 3.5 2.5 3.5 5.2'],
   [/^companies$/i, 'M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3'],
+  [/^clients$/i, 'M12 3v18M16.500 7.500C16 5.800 14.300 5 12 5c-2.600 0-4.500 1.200-4.500 3.300 0 4.700 9.300 2.300 9.300 7.200 0 2.200-2 3.500-4.800 3.500-2.600 0-4.400-1-4.900-3'],
   [/^posts$/i, 'M4 10v4h3l8 4V6L7 10ZM7.5 14.5 9 20h2.500l-1.300-4.500M18.500 9a4 4 0 0 1 0 6'],
   [/^gdol$/i, 'M3 9.5 12 4l9 5.5ZM5.5 9.5V17M10 9.5V17M14 9.5V17M18.5 9.5V17M3.5 20.5h17'],
   [/^add job$/i, 'M12 4.5v15M4.5 12h15'],
@@ -778,7 +878,7 @@ async function showForm(job, start = {}) {
 }
 
 /* ---- Frame ---- */
-const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], posts: ['Posts', posts], unemployment: ['GDOL', unemployment], activity: ['Activity', activity, 'today'] }; // the third one: opened from that page, not from the bar
+const PAGES = {profile: ['Profile', profile], today: ['Today', today], jobs: ['Jobs', jobs], people: ['People', people], companies: ['Companies', companies], clients: ['Clients', clients], posts: ['Posts', posts], unemployment: ['GDOL', unemployment], activity: ['Activity', activity, 'today'] }; // the third one: opened from that page, not from the bar
 let page = 'today';
 let onScroll = null; // set by a page that follows the scrolling
 
@@ -811,6 +911,7 @@ async function route() {
   if (name === 'job' && id) { await showJob(decodeURIComponent(id)); return; }
   if (name === 'person' && id) { await showPerson(decodeURIComponent(id)); return; }
   if (name === 'company' && id) { await showCompany(decodeURIComponent(id)); return; }
+  if (name === 'client' && id) { await showClient(decodeURIComponent(id)); return; }
   if (sheet.open) sheet.close();
   page = PAGES[name] ? name : 'today';
   try { await show(); window.scrollTo(0, 0); } catch (err) { say(err.message); }
@@ -845,7 +946,7 @@ async function start() {
 // Closing a job, person or company goes back to the page it was opened from, without adding to the history.
 sheet.addEventListener('close', () => {
   document.body.append(toast);
-  if (/^#(job|person|company)\//.test(location.hash)) history.replaceState(null, '', `#${page}`);
+  if (/^#(job|person|company|client)\//.test(location.hash)) history.replaceState(null, '', `#${page}`);
 });
 window.addEventListener('hashchange', route);
 window.addEventListener('scroll', () => onScroll?.(), { passive: true });

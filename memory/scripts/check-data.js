@@ -7,7 +7,7 @@ const { isDeepStrictEqual } = require('util');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 const log = require('../log');
 const { connect, disconnect } = require('../db');
-const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Company, Document } = require('../models');
+const { Contact, Opportunity, Event, FollowUp, InboxRun, UiFiling, Company, Document, Prospect } = require('../models');
 const { missingDocuments } = require('../services');
 const { getCalendar } = require('../services/calendar');
 
@@ -79,6 +79,7 @@ function compare(name, records, stored, idField, live) {
     if (r.opportunityId && !haveOpp.has(r.opportunityId)) broken.push(`${r._id}: opportunity ${r.opportunityId} doesn't exist`);
   }
   for (const o of opportunities) for (const id of o.contactIds || []) if (!haveContact.has(id)) broken.push(`${o._id}: contact ${id} doesn't exist`);
+  for (const p of await Prospect.find().lean()) for (const id of p.contactIds || []) if (!haveContact.has(id)) broken.push(`client company ${p._id}: contact ${id} doesn't exist`);
   for (const o of opportunities) if (!events.some((e) => e.opportunityId === o._id)) broken.push(`${o._id}: has no history`);
   result('every link between records works', broken);
 

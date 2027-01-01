@@ -5,19 +5,13 @@ const log = require('../log');
 const { easternDay } = require('./dates');
 const { ensureContact } = require('./contacts');
 const { sameEmployer } = require('./companies');
+const { addNote } = require('./notes');
+const { advance } = require('./prospects');
 const { MemoryError, isDuplicate } = require('./errors');
 
 const DAY = 24 * 60 * 60 * 1000;
 const OPEN = ['found', 'resume_sent', 'applied', 'recruiter_screen', 'interview'];
-const MAX_NOTES = 2000;
 const CHANGES = { pending: 'Sent a LinkedIn connection request', connected: 'Connected on LinkedIn', none: 'LinkedIn connection request withdrawn or declined' };
-
-// New notes go under the old ones, with the day. When it gets full, the oldest lines go.
-function addNote(notes, note, day) {
-  const lines = [...(notes || '').split('\n').filter(Boolean), `${day}: ${note.trim()}`];
-  while (lines.length > 1 && lines.join('\n').length > MAX_NOTES) lines.shift();
-  return lines.join('\n');
-}
 
 const trackOf = (c) => c?.track || 'job';
 
@@ -62,6 +56,7 @@ async function saveContact({ contactId, name, email, note, message, connection, 
       await Event.create({ source: 'manual', sourceId: `${contact.id}-${connection}-${easternDay(new Date())}`, at: new Date(), kind: 'note', channel: 'linkedin', ...(connection === 'pending' && { direction: 'out' }), contactId: contact.id, opportunityId, summary, loggedBy });
     } catch (err) { if (!isDuplicate(err)) throw err; }
     await Contact.updateOne({ _id: contact.id }, { $max: { lastContactAt: new Date() } });
+    if (connection !== 'none') await advance(contact.id, 'contacted', loggedBy);
   }
   log.ok(added ? 'contact added' : 'contact updated', { id: contact.id, connection: contact.connection });
   return {

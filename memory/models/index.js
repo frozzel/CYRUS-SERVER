@@ -3,7 +3,7 @@
 const { Schema } = require('mongoose');
 const { connection } = require('../db');
 const log = require('../log');
-const { TRACKS, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
+const { TRACKS, SEGMENTS, STAGES, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, slugId, slugRef, safeText, schemaOptions } = require('./fields');
 
 // A person.
 const contactSchema = new Schema({
@@ -164,6 +164,28 @@ const companySchema = new Schema({
 }, schemaOptions);
 companySchema.index({ name: 1 });
 
+// A company that could become a Cyrus Group client. Its people are contacts with the track "client".
+const prospectSchema = new Schema({
+  _id: slugId,
+  name: safeText(150, { required: true }),
+  segment: { type: String, enum: SEGMENTS, required: true },
+  website: safeText(300),
+  location: safeText(200),
+  size: safeText(100), // as shown by the company or LinkedIn, e.g. "11-50 employees"
+  problem: safeText(600), // the one thing that was seen and could be fixed
+  evidenceUrl: safeText(500), // where it was seen
+  systems: safeText(300), // tools they already use
+  offer: safeText(300),
+  quote: { type: Number, min: 0, max: 1000000 }, // dollars; the price agreed once it is won
+  stage: { type: String, enum: STAGES, default: 'found' },
+  stageHistory: [new Schema({ stage: { type: String, enum: STAGES, required: true }, at: { type: Date, required: true }, by: safeText(60) }, { _id: false })],
+  closedReason: safeText(300),
+  contactIds: [slugRef],
+  notes: safeText(2000),
+  loggedBy: { type: String, required: true, maxlength: 60 }
+}, schemaOptions);
+prospectSchema.index({ contactIds: 1 });
+
 // Every job the scout has judged, so it is never shown twice. The ones worth showing are also opportunities.
 const postingSchema = new Schema({
   _id: { type: String, required: true, maxlength: 200 }, // company|role
@@ -224,6 +246,7 @@ const models = {
   InboxRun: connection.model('InboxRun', inboxRunSchema, 'inbox_runs'),
   UiFiling: connection.model('UiFiling', uiFilingSchema, 'ui_filings'),
   Company: connection.model('Company', companySchema, 'companies'),
+  Prospect: connection.model('Prospect', prospectSchema, 'prospects'),
   Posting: connection.model('Posting', postingSchema, 'postings'),
   Document: connection.model('Document', documentSchema, 'documents'),
   Post: connection.model('Post', postSchema, 'posts'),

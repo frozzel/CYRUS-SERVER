@@ -26,7 +26,7 @@ Tools: `find_contact`, `save_contact`, `get_network`, `log_event`, `save_follow_
 
 ## Dashboard
 
-`/memory/dashboard` on this server: what to do today, every job with its history, people with the messages exchanged (searchable by name or by words), the target companies, the career profile and base resumes, LinkedIn posts, all activity, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, save a LinkedIn post or its status, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
+`/memory/dashboard` on this server: what to do today, every job with its history, people with the messages exchanged (searchable by name or by words), the target companies, possible clients with each sale's stage and results, the career profile and base resumes, LinkedIn posts, all activity, and the unemployment week. It can change a status, add or edit a job, save a note, correct or add a profile fact, add or edit a target company, save an unemployment payment request, save a LinkedIn post or its status, and close or move a reminder. Those changes go through the same services as the tools, so a Claude chat sees them at once.
 
 - Set `JOB_DASHBOARD_PASSWORD` (at least 14 characters). Without it, the page doesn't exist. `JOB_MEMORY_KEY` has to be set too.
 - On this computer: `npm run dev`, then open `http://localhost:8080/memory/dashboard`. It shows the real database, so changes are real.

@@ -3,6 +3,7 @@ const log = require('../log');
 const { linkedinSourceId } = require('./ids');
 const { ensureContact } = require('./contacts');
 const { closeAnswered } = require('./followUps');
+const { advance } = require('./prospects');
 const { findSecret } = require('../models/fields');
 const { MemoryError, isDuplicate } = require('./errors');
 
@@ -54,6 +55,7 @@ async function logEvent({ contact, messageText, ...input }) {
   }
   // An automatic confirmation ("fyi") is not a reply, so it doesn't end a follow-up.
   const counts = event.direction === 'out' || (event.direction === 'in' && event.triage === 'act_on');
+  if (counts && event.contactId && ['message', 'call'].includes(event.kind)) await advance(event.contactId, event.direction === 'in' ? 'talking' : 'contacted', event.loggedBy);
   const closedFollowUps = counts ? await closeAnswered({ ...event.toObject(), at }) : [];
   return { saved: true, event, closedFollowUps };
 }

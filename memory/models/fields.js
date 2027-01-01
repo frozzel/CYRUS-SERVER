@@ -60,4 +60,11 @@ const schemaOptions = {
 // Why he knows someone: the job search, or finding clients for Cyrus Group. Nobody is in both.
 const TRACKS = ['job', 'client'];
 
-module.exports = { TRACKS, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };
+// Possible clients: what kind of company, and how far the sale is.
+const SEGMENTS = ['distributor', 'manufacturer', 'caterer', 'venue', 'agency', 'other'];
+const STAGES = ['found', 'contacted', 'talking', 'call_booked', 'quoted', 'won', 'lost', 'skipped'];
+const CLOSED_STAGES = ['won', 'lost', 'skipped'];
+// LinkedIn connection requests, for the job search and clients together (his choice, January 1, 2027).
+const REQUEST_LIMITS = { week: 40, clientPerDay: 4 };
+
+module.exports = { TRACKS, SEGMENTS, STAGES, CLOSED_STAGES, REQUEST_LIMITS, STATUSES, SOURCES, CHANNELS, WORK_MODES, FEED_TYPES, POST_STATUSES, SLUG, slugId, slugRef, safeText, findSecret, schemaOptions };

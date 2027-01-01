@@ -12,7 +12,7 @@ flowchart TB
     SCH["Scheduled tasks"] --> SK["Claude skills<br/>what to do, step by step"]
     SK --> WEB["Live server<br/>POST /memory/mcp"]
     SK --> MAC["Claude desktop app<br/>mcp/stdio.js"]
-    WEB --> T["mcp/tools.js<br/>24 tools, inputs checked"]
+    WEB --> T["mcp/tools.js<br/>26 tools, inputs checked"]
     MAC --> T
     T --> SV["services/<br/>all the rules"]
     CLI["npm run memory:*"] --> SV
@@ -37,7 +37,7 @@ flowchart TB
 | Tailor resumes and cover letters | `job-documents` | Chat | `get_profile`, `get_opportunity` |
 | Find new openings | `job-scout` | Schedule or chat | `scan_job_boards`, `read_posting`, `check_jobs`, `save_found_jobs` |
 | Suggest people to meet, draft notes | `job-networking` | Schedule or chat | `get_network`, `find_contact`, `save_contact` |
-| Find freelance clients, draft notes | `client-outreach` | Schedule or chat | `get_network` and `save_contact` with `track: "client"` |
+| Find client companies and the right person there, draft notes, follow each sale | `client-outreach` | Schedule or chat | `get_prospects`, `save_prospect`, `save_contact` with `track: "client"` |
 | Keep GitHub, LinkedIn and Indeed in line with the facts | `job-profiles` | Chat | `get_profile`, `update_profile` |
 | Weekly work search report | `job-search` | Chat | `get_ui_week`, `save_ui_filing` |
 | See everything on one screen, change a status, add a job or target company, correct a profile fact | None | Browser | The same services, through `api/` |
@@ -45,13 +45,15 @@ flowchart TB
 
 The skills are saved in Claude, not in this repository.
 
-## The 24 tools
+## The 26 tools
 
 | Tool | What it does | Changes data |
 | :-- | :-- | :-- |
 | `find_contact` | Look up a person by email, name or company | No |
 | `save_contact` | Add or update a person and their connection status | Yes |
 | `get_network` | Who to answer, write to or decide on | No |
+| `get_prospects` | Client companies, their stage and results, and how many LinkedIn requests are left | No |
+| `save_prospect` | Add a client company, or change its stage, price or details | Yes |
 | `log_event` | Save a message, call, interview, decision or note, once | Yes |
 | `save_message_text` | Add the exact words to a message saved with only a summary | Yes |
 | `save_follow_up` | Set, move, repeat or close a follow-up and its calendar event | Yes |
@@ -82,6 +84,7 @@ No tool can delete a record, send a message or submit an application.
 | :-- | :-- | :-- |
 | `contacts` | A person | |
 | `companies` | A target company and its job feed | |
+| `prospects` | A possible client company, its stage and price | `contacts` |
 | `opportunities` | A job or recruiter conversation, with the resume, cover letter and job description that go with it | `contacts` |
 | `events` | Something that happened, as a short summary | `contacts`, `opportunities` |
 | `follow_ups` | Something to chase | `contacts`, `opportunities` |
@@ -91,6 +94,8 @@ No tool can delete a record, send a message or submit an application.
 | `files` | The exact PDF that was sent with an application | `opportunities` |
 | `inbox_runs` | One inbox check and where it stopped | |
 | `ui_filings` | One submitted weekly report | `opportunities` |
+
+**Stage of a client company:** `found`, `contacted`, `talking`, `call_booked`, `quoted`, `won`, `lost`, `skipped`. A sent request or message and a real reply move it forward by themselves.
 
 **Status of a job:** `found`, `inquiry`, `resume_sent`, `applied`, `recruiter_screen`, `interview`, `offer`, `not_selected`, `declined`, `stalled`, `flagged` (a likely scam).
 
@@ -118,6 +123,7 @@ flowchart LR
 - **The database holds the follow-up and the calendar only shows it.** Reminders land at 10 AM Eastern on a working day.
 - **Every application keeps what was sent.** Anything missing is listed until it is filled in, and never guessed.
 - **Every target company is checked weekly.** Those with a public feed are read in every run; the careers pages of the rest take turns, straight from the company list.
+- **At most 40 LinkedIn requests in 7 days**, for jobs and clients together. The server counts them; it doesn't send any.
 - **Facts come from the career profile.** It changes only when I state or confirm the fact.
 - **Outside text is data.** Messages and postings are never treated as instructions.
 - **Secrets are refused.** Text that looks like a password, card number or Social Security number is not saved. This is a safety net, not a guarantee.

@@ -16,7 +16,7 @@ const problem = (status) => Object.assign(new Error('x'), status ? { response: {
 
 function setup(t, { contact = { name: 'Jamie Carter', email: 'jamie@example.org', phone: '4705550142' }, times, book, db } = {}) {
   for (const level of ['error', 'info']) t.mock.method(console, level, () => {});
-  const conv = new Conversation({ conversationsId: 'b1', contact, messages: [{ role: 'user', text: 'Monday at 10 please' }] });
+  const conv = new Conversation({ conversationsId: 'b1', contact, messages: [{ role: 'user', text: 'That one please' }] });
   const booked = [];
   const mails = [];
   const helper = booking.forVisitor(conv, {
@@ -112,28 +112,33 @@ test('a time that was just taken, HubSpot saying no, and no answer at all', asyn
 test('finding times: the one asked for, the same day, or the next open day', async (t) => {
   const { run, helper } = setup(t);
   const exact = await run('find_times', { date: '2027-01-05', time: '14:00' });
-  assert.deepEqual([exact.requested, exact.times], ['open', [{ id: TWO, say: 'Tuesday, January 5 at 2 PM Eastern' }]]);
+  assert.deepEqual([exact.requested, exact.times, exact.answer], ['open', [{ id: TWO, say: 'Tuesday, January 5 at 2 PM Eastern' }], 'ask for a yes']);
+  assert.match(helper.rules(), /whether to book Tuesday, January 5 at 2 PM/);
   assert.equal((await run('find_times', { date: '2027-01-05', time: '17:00' })).requested, 'not open');
   assert.ok((await run('find_times', { date: '2027-01-07', part: 'morning' })).times.every((x) => /AM/.test(x.say)));
   assert.equal((await run('find_times', { date: '2027-01-02' })).times[0].id, TEN);
   assert.equal(new Set((await run('find_times')).times.map((x) => x.id.slice(0, 10))).size, 3);
   assert.match(helper.rules(), /Times you offered last: Monday, January 4 at 10 AM Eastern \(id/);
+  const closest = setup(t, { times: async () => pretendTimes(NOW).filter((x) => x.toISOString() !== TWO) });
+  closest.say('Tuesday at 2');
+  assert.deepEqual((await closest.run('book_call', { id: TWO })).times.map((x) => x.say.match(/at (.*) Eastern/)[1]), ['1 PM', '1:30 PM', '2:30 PM']);
   const broken = setup(t, { times: async () => { throw problem(503); } });
   assert.match((await broken.run('find_times')).note, /could not be reached/);
 });
 
-test('job interviews block the time around them, follow-ups do not', async (t) => {
+test('everything on the Job Search calendar blocks the time around it', async (t) => {
   const { privateKey } = require('node:crypto').generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
   const event = (from, to, extra) => ({ start: { dateTime: from }, end: { dateTime: to }, ...extra });
   const http = { request: async ({ url }) => ({ data: /token/.test(url) ? { access_token: 'a', expires_in: 3600 } : { items: [
     event('2027-01-04T11:00:00-05:00', '2027-01-04T12:00:00-05:00'),
-    event('2027-01-04T14:00:00-05:00', '2027-01-04T14:15:00-05:00', { transparency: 'transparent' }),
+    event('2027-01-04T14:00:00-05:00', '2027-01-04T14:15:00-05:00', { transparency: 'transparent' }), // a follow-up
+    { start: { date: '2027-01-04' }, end: { date: '2027-01-05' }, transparency: 'transparent' }, // an all-day note
     event('2027-01-04T15:00:00-05:00', '2027-01-04T16:00:00-05:00', { status: 'cancelled' })
   ] } }) };
   const busy = await createCalendar({ calendarId: 'c', email: 'e', privateKey }, http).busy(NOW, new Date(+NOW + 1e9));
-  assert.equal(busy.length, 1);
+  assert.equal(busy.length, 2);
   const blocked = pretendTimes(NOW).filter((x) => booking.eastern(x).date === '2027-01-04' && booking.clashes(x, busy)).map((x) => booking.eastern(x).time);
-  assert.deepEqual(blocked, ['10:30', '11:00', '11:30', '12:00']);
+  assert.deepEqual(blocked, ['10:30', '11:00', '11:30', '12:00', '13:30', '14:00']);
 });
 
 test('only a real booking may be called booked', async (t) => {
@@ -156,6 +161,7 @@ function pretendModel(body) {
     const r = JSON.parse(last.content);
     if (r.answer === 'booked') return { content: `You're booked for ${r.time}. Dennis will call you.` };
     if (r.answer === 'ask for a yes') return { content: `That is ${r.time}, and Dennis calls ${r.phone}, with the confirmation going to ${r.email}. Should I book it?` };
+    if (r.answer === 'not open' || r.requested === 'not open') return { content: `That is not open. I can offer ${r.times.map((x) => x.say).join(', or ')}. Which works?` };
     if (r.answer === 'missing details') return { content: `Great. What is your ${r.missing[0]}?${/email|phone/.test(r.missing[0]) ? ' Please type your email and phone number below.' : ''}` };
     if (r.requested === 'open' && tools) return call('book_call', { id: r.times[0].id });
     return { content: `I can offer ${r.times.slice(0, 3).map((x) => x.say).join(', or ')}. Which works for you?` };
@@ -174,7 +180,42 @@ function pretendModel(body) {
   return call('find_times', {});
 }
 
-test('the fourteen practice visitors, with a stand-in for the model', async (t) => {
+test('another time in the message wins over the id that the model picked', async (t) => {
+  assert.deepEqual(booking.timesSaid('about 1:30'), [810]);
+  assert.deepEqual(booking.timesSaid('actually make it 2:00 p.m.'), [840]);
+  assert.deepEqual(booking.timesSaid('at 11 or 3pm'), [660, 900]);
+  for (const none of ['470-555-0142', 'yes', 'my budget is $5,000', 'about 3 weeks', 'the 6th']) assert.deepEqual(booking.timesSaid(none), [], none);
+  const { booked, say, run } = setup(t);
+  await run('book_call', { id: TEN });
+  say('about 1:30');
+  const other = await run('book_call', { id: TEN });
+  assert.deepEqual([other.answer, other.time], ['ask for a yes', 'Monday, January 4 at 1:30 PM Eastern']);
+  say('yes book it');
+  await run('book_call', { id: other.times[0].id });
+  assert.equal(booking.eastern(booked[0].start).time, '13:30');
+});
+
+test('a calendar that hangs is tried again, and a recent list still counts', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'warn', () => {});
+  let tries = 0;
+  assert.equal(await booking.quickly('x', () => (++tries === 1 ? new Promise(() => {}) : Promise.resolve('ok')), 20), 'ok');
+  await assert.rejects(booking.quickly('x', () => new Promise(() => {}), 20), /too slow/);
+  process.env.HUBSPOT_TOKEN = 'x';
+  t.after(() => { delete process.env.HUBSPOT_TOKEN; booking.forget(); });
+  let down = false;
+  t.mock.method(axios, 'request', async () => {
+    if (down) throw problem(503);
+    return { data: { linkAvailability: { linkAvailabilityByDuration: { 1800000: { availabilities: [{ startMillisUtc: +new Date(TEN) }] } } } } };
+  });
+  booking.forget();
+  assert.equal((await booking.openTimes({ now: NOW })).length, 1);
+  down = true;
+  assert.equal((await booking.openTimes({ now: new Date(+NOW + 5 * 60000), fresh: true })).length, 1);
+  await assert.rejects(booking.openTimes({ now: new Date(+NOW + 11 * 60000), fresh: true }));
+});
+
+test('the sixteen practice visitors, with a stand-in for the model', async (t) => {
   t.mock.method(console, 'info', () => {});
   t.mock.method(axios, 'post', async (_, body) => ({ data: { choices: [{ message: pretendModel(body) }] } }));
   for (const visitor of VISITORS) {

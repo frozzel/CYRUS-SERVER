@@ -12,6 +12,7 @@ const GAP = 15;
 const RULES = { from: 10 * 60, to: 16 * 60, noticeHours: 24 }; // Monday to Friday, 10 to 4 Eastern
 const MINUTE = 60 * 1000;
 const FRESH = MINUTE; // how long a list of open times is reused
+const STILL_GOOD = 10 * MINUTE; // and how long when a new one can't be read
 const MOST_A_DAY = 8; // bookings taken in 24 hours, against abuse
 
 const enabled = () => process.env.BOOKING_ENABLED === 'true' && hubspot.enabled();
@@ -39,25 +40,64 @@ function breaks(time, now = new Date()) {
 // Job interviews are on another calendar, which HubSpot can't see.
 const clashes = (time, busy) => busy.some(({ start, end }) => +time < +end + GAP * MINUTE && +time + MINUTES * MINUTE > +start - GAP * MINUTE);
 
+// A calendar that hangs must not cost the booking: 4 seconds, then once more.
+async function quickly(what, run, wait = 4000) {
+  for (let attempt = 1; ; attempt += 1) {
+    let timer;
+    try {
+      return await Promise.race([run(), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('too slow'), { code: 'SLOW' })), wait); })]);
+    } catch (err) {
+      console.error(`${what} could not be read (try ${attempt}):`, hubspot.reasonOf(err));
+      if (attempt === 2) throw err;
+    } finally { clearTimeout(timer); }
+  }
+}
+
 let cached = { at: 0, times: [] };
-async function openTimes({ now = new Date(), fresh = false } = {}) {
-  if (!fresh && now - cached.at < FRESH && now >= cached.at) return cached.times;
-  const months = await Promise.all([0, 1].map((monthOffset) => hubspot.openTimes(page(), { minutes: MINUTES, monthOffset })));
+async function readTimes(now) {
+  const months = await Promise.all([0, 1].map((monthOffset) => quickly('HubSpot open times', () => hubspot.openTimes(page(), { minutes: MINUTES, monthOffset }))));
   const all = [...new Map(months.flatMap((m) => m.times).map((t) => [+t, t])).values()].sort((a, b) => a - b).filter((t) => !breaks(t, now));
   let busy = [];
   if (all.length) {
     // If this calendar can't be read, nothing is offered: better than double-booking an interview.
     const calendar = require('../memory/services/calendar').getCalendar();
-    if (calendar) busy = await calendar.busy(new Date(+all[0] - 60 * MINUTE), new Date(+all.at(-1) + 90 * MINUTE));
+    if (calendar) busy = await quickly('The Job Search calendar', () => calendar.busy(new Date(+all[0] - 60 * MINUTE), new Date(+all.at(-1) + 90 * MINUTE)));
+    else console.warn('Booking without the Job Search calendar: JOB_CALENDAR_KEY is not set');
   }
-  cached = { at: +now, times: all.filter((t) => !clashes(t, busy)) };
+  return all.filter((t) => !clashes(t, busy));
+}
+async function openTimes({ now = new Date(), fresh = false } = {}) {
+  const age = now - cached.at;
+  if (!fresh && age >= 0 && age < FRESH) return cached.times;
+  try {
+    cached = { at: +now, times: await readTimes(now) };
+  } catch (err) {
+    // A list from a few minutes ago will do. HubSpot itself still refuses a time that is gone.
+    if (!(age >= 0 && age < STILL_GOOD)) throw err;
+  }
   return cached.times;
 }
+const forget = () => { cached = { at: 0, times: [] }; };
 
 /* ---- What the visitor said ---- */
 const YES = /\b(?:yes|yeah|yep|yup|sure|correct|that['’]?s right|right|ok|okay|perfect|great|confirm(?:ed)?|go ahead|book it|please do|sounds (?:good|great|right)|(?:that|it) works|works for me|absolutely|definitely|looks good|all good)\b/i;
 const NO = /\b(?:no|nope|not|don['’]?t|wait|hold on|actually|change|different|another|instead|wrong|incorrect|cancel|maybe|later)\b/i;
 const saidYes = (text) => { const t = String(text || '').replace(/\bno (?:problem|worries)\b/gi, ''); return YES.test(t) && !NO.test(t) && !t.includes('?'); };
+
+// Clock times in a message, as minutes: "1:30", "2 p.m.", "at 3". Without AM or PM, 1 to 7 is the afternoon.
+function timesSaid(text) {
+  const found = [];
+  for (const m of String(text || '').matchAll(/(?<![\d:.\-$])(?:(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m\b)?|(\d{1,2})\s*([ap])\.?\s?m\b|\b(?:at|make it|around|about)\s+(\d{1,2})(?![\d:.\-%$]|\s*(?:minutes?|hours?|people|days?|weeks?)))/gi)) {
+    let hour = Number(m[1] || m[4] || m[6]);
+    const half = (m[3] || m[5] || '').toLowerCase();
+    if (hour > 23 || Number(m[2] || 0) > 59) continue;
+    if (half === 'p' ? hour < 12 : !half && hour < 8) hour += 12;
+    if (half === 'a' && hour === 12) hour = 0;
+    found.push(hour * 60 + Number(m[2] || 0));
+  }
+  return found;
+}
+const clock24 = (minute) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
 // A claim that a call is booked. "Once the call is booked" is not one.
 const CLAIM = /(?<!\b(?:once|when|after|if|until|before)\b[^.?!]{0,40})\b(?:you(?:['’]re| are) (?:all )?(?:set|booked|confirmed|scheduled)|(?:I(?:['’]ve| have)|we(?:['’]ve| have)) (?:booked|scheduled|reserved)|(?:appointment|consultation|call|meeting) (?:is|has been|is now) (?:booked|scheduled|confirmed|set))\b/i;
@@ -94,12 +134,12 @@ function rules(conv, now = new Date()) {
   const waiting = conv.booking?.asked && new Date(conv.booking.asked.split('|')[0]);
   const known = [
     offered.length && `Times you offered last: ${offered.map(id).join('; ')}.`,
-    waiting > now && `You asked whether to book ${id(waiting)}. If they say yes, call book_call with that id now.`
+    waiting > now && `You asked whether to book ${id(waiting)}. If they say yes, call book_call with that id now. If they name another day or time, call find_times with it instead.`
   ].filter(Boolean).join(' ');
   const booked = conv.booking?.status === 'booked' && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one.`;
   return [
     `You can book the free consultation yourself. It is a 30-minute phone call: Dennis calls the visitor. It is phone only, never video. Times are Monday to Friday, 10 AM to 4 PM Eastern, at least 24 hours ahead. It is now ${sayDay(now)}, ${eastern(now).date}, ${sayTime(now)} Eastern. The coming weekdays: ${days.join(', ')}.`,
-    booked || 'When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead. Once they have picked a time, or switched to another one, call book_call in the same reply, and do what its answer says. Do not ask whether to book it before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.',
+    booked || 'When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead. When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.',
     ...(known && !booked ? [known] : [])
   ].join('\n');
 }
@@ -137,32 +177,38 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     await db.save(conv, set);
   };
 
-  async function findTimes({ date, time, part }) {
-    const now = clock();
-    const open = await times({ now });
-    if (!open.length) return { times: [], note: `There are no open times right now. ${FOLLOW_UP}` };
-    const inPart = (t) => !part || (part === 'morning') === (eastern(t).minute < 12 * 60);
-    if (date) {
-      const day = open.filter((t) => eastern(t).date === date);
-      const exact = time && day.find((t) => eastern(t).time === time);
-      if (exact) return { requested: 'open', times: [option(exact)], note: 'If they want this time, call book_call with this id now, before you answer. It tells you what to ask, so they only have to say yes once.' };
-      const near = day.filter(inPart);
-      if (near.length) return { ...(time && { requested: 'not open' }), times: near.slice(0, 12).map(option), note: 'Offer two or three of these, not all of them.' };
-      const later = open.filter((t) => eastern(t).date > date && inPart(t));
-      return { requested: 'nothing open that day', times: (later.length ? later : open).slice(0, 3).map(option) };
-    }
-    const fits = open.filter((t) => inPart(t) && (!time || eastern(t).time === time));
-    if (!fits.length) return { requested: 'not open', times: open.slice(0, 3).map(option) };
-    // One for each of the next days, turning between morning and afternoon.
+  // One for each of the next open days, turning between morning and afternoon.
+  const spread = (list) => {
     const picks = [];
-    for (const day of [...new Set(fits.map((t) => eastern(t).date))].slice(0, 3)) {
-      const all = fits.filter((t) => eastern(t).date === day);
+    for (const day of [...new Set(list.map((t) => eastern(t).date))].slice(0, 3)) {
+      const all = list.filter((t) => eastern(t).date === day);
       picks.push((picks.length % 2 ? all.find((t) => eastern(t).minute >= 13 * 60) : null) || all[0]);
     }
-    return { times: picks.map(option) };
+    return picks.map(option);
+  };
+
+  async function findTimes({ date, time, part }) {
+    const open = await times({ now: clock() });
+    if (!open.length) return { times: [], note: `There are no open times right now. ${FOLLOW_UP}` };
+    const inPart = (t) => !part || (part === 'morning') === (eastern(t).minute < 12 * 60);
+    const asked = /^\d{1,2}:\d{2}$/.test(time || '') ? Number(time.split(':')[0]) * 60 + Number(time.split(':')[1]) : null;
+    if (date) {
+      const day = open.filter((t) => eastern(t).date === date);
+      const exact = asked !== null && day.find((t) => eastern(t).minute === asked);
+      // They named a day and a time, and it is open: straight on to the details and the yes.
+      if (exact) return { requested: 'open', times: [option(exact)], ...(await bookCall({ id: exact.toISOString() }, { picked: true })) };
+      const near = day.filter(inPart);
+      if (near.length && asked !== null) return { requested: 'not open', times: near.sort((a, b) => Math.abs(eastern(a).minute - asked) - Math.abs(eastern(b).minute - asked)).slice(0, 3).sort((a, b) => a - b).map(option), note: 'Say that the time they asked for is not open, and offer these.' };
+      if (near.length) return { times: near.slice(0, 12).map(option), note: 'Offer two or three of these, not all of them.' };
+      const later = open.filter((t) => eastern(t).date > date && inPart(t));
+      return { requested: 'nothing open that day', times: spread(later.length ? later : open) };
+    }
+    const fits = open.filter((t) => inPart(t) && (asked === null || eastern(t).minute === asked));
+    return fits.length ? { times: spread(fits) } : { requested: 'not open', times: spread(open) };
   }
 
-  async function bookCall({ id }) {
+  // picked: the code found this time from what they asked for, so it is not checked against their words again.
+  async function bookCall({ id }, { picked = false } = {}) {
     const now = clock();
     const { status, start: bookedFor } = conv.booking || {};
     if (status === 'booked') return { answer: 'already booked', time: label(bookedFor), note: 'They can change or cancel it with the links in the confirmation email.' };
@@ -170,7 +216,13 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
 
     const start = new Date(id);
     const open = async (fresh) => (await times({ now, fresh })).some((t) => +t === +start);
-    if (Number.isNaN(+start) || breaks(start, now) || !(await open())) return { answer: 'not open', note: 'That time is not open. Call find_times and offer others.' };
+    const latest = conv.messages.filter((m) => m.role === 'user').at(-1)?.text;
+    if (Number.isNaN(+start)) return { answer: 'not open', note: 'That is not an id from find_times. Call find_times.' };
+    const { date, minute } = eastern(start);
+    // They just said another time than the one the model is about to book.
+    const said = timesSaid(latest);
+    if (!picked && said.length && !said.includes(minute)) return findTimes({ date, time: clock24(said.at(-1)) });
+    if (breaks(start, now) || !(await open())) return { answer: 'not open', ...(await findTimes({ date, time: clock24(minute) })), note: 'That time is not open. Offer these instead.' };
     const missing = missingFrom(conv.contact);
     if (missing.length) return { answer: 'missing details', missing, note: 'Ask for these, without repeating the ones you have. Email and phone are typed in the box below the chat.' };
 
@@ -178,7 +230,6 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     const { name, email, phone } = conv.contact;
     const details = `${start.toISOString()}|${name}|${email}|${phone}`;
     const turn = conv.messages.filter((m) => m.role === 'user').length;
-    const latest = conv.messages.filter((m) => m.role === 'user').at(-1)?.text;
     const asked = conv.booking?.asked === details && turn === conv.booking.askedAt + 1;
     if (!asked || !saidYes(latest)) {
       await remember({ asked: details, askedAt: turn });
@@ -186,14 +237,14 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     }
 
     if (await db.refused(conv, now)) return { answer: 'not booked', note: FOLLOW_UP };
-    if (!(await open(true))) return { answer: 'not open', note: 'Someone just took that time. Call find_times and offer others.' };
+    if (!(await open(true))) return { answer: 'not open', note: 'Someone just took that time. Call find_times now and offer others.' };
     if (!(await db.claim(conv))) return { answer: 'not booked', note: FOLLOW_UP };
     conv.set('booking.status', 'booking');
     const [firstName, ...rest] = name.trim().split(/\s+/);
     try {
       const meeting = await book({ slug: page(), start, minutes: MINUTES, firstName, lastName: rest.join(' '), email });
       await remember({ status: 'booked', start, bookedAt: now, eventId: meeting.calendarEventId || '' });
-      cached.at = 0;
+      forget();
       const onCalendar = Boolean(meeting.calendarEventId) && !meeting.isOffline;
       console.info('Call booked', { start: start.toISOString(), onCalendar });
       await tell(onCalendar ? 'booked' : 'no calendar event', start);
@@ -202,7 +253,7 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
       const code = err.response?.status;
       console.error('Call not booked:', hubspot.reasonOf(err));
       if (code >= 400 && code < 500) { // HubSpot said no, so nothing was made
-        cached.at = 0;
+        forget();
         await remember({ status: 'failed' });
         return { answer: 'not booked', note: 'HubSpot did not take that time. Call find_times and offer others, or say that the team will reach out to set the time.' };
       }
@@ -224,13 +275,10 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     booked: () => conv.booking?.status === 'booked',
     async run(name, args) {
       try {
-        if (name === 'find_times') {
-          const found = await findTimes(args);
-          if (found.times.length) await remember({ offered: found.times.map((t) => new Date(t.id)) });
-          return found;
-        }
-        if (name === 'book_call') return await bookCall(args);
-        return { error: 'There is no such tool' };
+        if (!['find_times', 'book_call'].includes(name)) return { error: 'There is no such tool' };
+        const found = await (name === 'find_times' ? findTimes(args) : bookCall(args));
+        if (found.times?.length) await remember({ offered: found.times.map((t) => new Date(t.id)) });
+        return found;
       } catch (err) {
         console.error(`${name} failed:`, hubspot.reasonOf(err));
         return { answer: 'not booked', times: [], note: `The calendar could not be reached. ${FOLLOW_UP}` };
@@ -239,4 +287,4 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
   };
 }
 
-module.exports = { enabled, forVisitor, openTimes, breaks, clashes, saidYes, claimsBooked, label, eastern, missingFrom, MINUTES, page };
+module.exports = { enabled, forVisitor, openTimes, forget, quickly, timesSaid, breaks, clashes, saidYes, claimsBooked, label, eastern, missingFrom, MINUTES, page };

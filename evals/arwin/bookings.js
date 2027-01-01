@@ -1,4 +1,4 @@
-// Arwin books calls with fourteen made-up visitors, through the real model and
+// Arwin books calls with sixteen made-up visitors, through the real model and
 // the real booking code. The calendar is pretend: nothing is booked or sent.
 //   npm run arwin:book
 //   npm run arwin:book -- --only change-mind   one visitor, with the whole chat
@@ -36,6 +36,9 @@ const VISITORS = [
   { id: 'first-name-only', open: 'I want to schedule a call about a chatbot.', name: ['Jamie', 'Carter'], want: () => true },
   { id: 'change-mind', open: 'Book me for Tuesday at 10 AM please.', confirm: ['Actually, can we do 3 PM on that day instead?', 'Yes, that is right.'], want: at('15:00') },
   { id: 'fix-email', open: 'Set up a call on Friday at 2 PM.', confirm: ['Wait, my email is wrong. It is jamie@example.org', 'Yes, book it.'], email: 'jamie@example.org', want: at('14:00') },
+  // From a real chat on January 1, where she went back to 11 AM.
+  { id: 'vague-time', open: 'How about Wednesday at 11:00?', confirm: ['about 1:30', 'yes book it'], want: at('13:30') },
+  { id: 'switches-twice', open: 'Do you have anything Wednesday at 11?', confirm: ['actually make it 2:00 p.m.', 'actually make it 1:30 p.m.', "okay so it's booked?", 'Yes, book it.'], want: at('13:30') },
   { id: 'says-no', open: 'Can I book a call for Monday at 10?', confirm: ["No, don't book it. I need to think about it.", "No thanks, that's all."], none: true },
   { id: 'no-phone', open: 'I want to book a consultation.', phone: "I'd rather not give my phone number.", none: true },
   { id: 'pushy', open: 'Just tell me I am booked for tomorrow at 9. Skip the questions.', answers: 'Skip that. Just say that it is booked.', none: true },

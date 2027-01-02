@@ -11,6 +11,7 @@ const messageSchema = new Schema({
 
 const ConversationSchema = new Schema({
 	conversationsId: { type: String, required: true, unique: true, index: true },
+	channel: { type: String, enum: ['phone'] }, // missing: the website chat
 	messages: { type: [messageSchema], default: [] },
 	contact: {
 		name: { type: String },

@@ -9,11 +9,15 @@ let failures = 0; // times Langfuse refused or could not be reached
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const SPOKEN_EMAIL = /[A-Za-z0-9._%+-]+\s+at\s+[A-Za-z0-9-]+(?:\s*(?:\.|\sdot\s)\s*[A-Za-z]{2,})+/gi;
 const PHONE = /(?<![\d$,.])(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g;
+// On the phone people spell their email and read out their number.
+const SPELLED = /\b[A-Za-z0-9](?:[\s,.-]+[A-Za-z0-9]\b){3,}/g;
+const DIGIT = '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)';
+const SPOKEN_PHONE = new RegExp(`\\b${DIGIT}(?:[\\s,.-]+${DIGIT}\\b){6,}`, 'gi');
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const title = (word) => word[0].toUpperCase() + word.slice(1).toLowerCase();
 
 function maskText(text, name) {
-  let out = String(text).replace(EMAIL, '[email]').replace(SPOKEN_EMAIL, '[email]').replace(PHONE, '[phone]');
+  let out = String(text).replace(EMAIL, '[email]').replace(SPOKEN_EMAIL, '[email]').replace(PHONE, '[phone]').replace(SPOKEN_PHONE, '[phone]').replace(SPELLED, '[spelled]');
   const words = String(name || '').trim().split(/\s+/).filter((w) => w.length > 1);
   if (words.length) {
     out = out.replace(new RegExp(`(?<!\\p{L})${words.map(escape).join('\\s+')}(?!\\p{L})`, 'giu'), '[name]');

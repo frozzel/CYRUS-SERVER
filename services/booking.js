@@ -124,7 +124,8 @@ const tools = [
 // The site keeps one chat per visitor for months, so an old call must not block a new one.
 const hasCall = (conv, now) => conv.booking?.status === 'booked' && conv.booking.start > now;
 
-function rules(conv, now = new Date()) {
+// byPhone: the caller has no box to type in (companyPhone/).
+function rules(conv, now = new Date(), byPhone = false) {
   const days = [];
   for (let i = 1; i <= 21; i += 1) {
     const day = new Date(+now + i * 24 * 60 * MINUTE);
@@ -142,7 +143,7 @@ function rules(conv, now = new Date()) {
   const booked = hasCall(conv, now) && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one. If they say that they cancelled it and want a new time, use find_times as usual: book_call checks whether the old call is gone.`;
   return [
     `You can book the free consultation yourself. It is a 30-minute phone call: Dennis calls the visitor. It is phone only, never video. Times are Monday to Friday, 10 AM to 4 PM Eastern, at least 24 hours ahead. It is now ${sayDay(now)}, ${eastern(now).date}, ${sayTime(now)} Eastern. The coming weekdays: ${days.join(', ')}.`,
-    booked || 'When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead. When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.',
+    booked || `When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ${byPhone ? 'save each with save_details. Ask for the name first, then ask whether the number they are calling from is the best one or they want to give another, then ask them to spell their email address. If they do not want to give an email address, the call cannot be booked, so take a message instead and say that Dennis will call them back.' : 'ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead.'} When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.`,
     ...(known && !booked ? [known] : [])
   ].join('\n');
 }
@@ -172,7 +173,7 @@ const database = {
 const FOLLOW_UP = 'Say that you could not book it from here, and that the team will reach out to set the time. Do not say that it is booked.';
 
 // The booking helper for one visitor: { tools, rules, run, booked }.
-function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = database, notify, clock = () => new Date() } = {}) {
+function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = database, notify, clock = () => new Date(), byPhone = false, alsoMissing = () => [] } = {}) {
   const option = (date) => ({ id: date.toISOString(), say: label(date) });
   const remember = async (fields) => {
     const set = Object.fromEntries(Object.entries(fields).map(([k, v]) => [`booking.${k}`, v]));
@@ -238,8 +239,8 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     const said = timesSaid(latest);
     if (!picked && said.length && !said.includes(minute)) return findTimes({ date, time: clock24(said.at(-1)) });
     if (breaks(start, now) || !(await open())) return { answer: 'not open', ...(await findTimes({ date, time: clock24(minute) })), note: 'That time is not open. Offer these instead.' };
-    const missing = missingFrom(conv.contact);
-    if (missing.length) return { answer: 'missing details', missing, note: 'Ask for these, without repeating the ones you have. Email and phone are typed in the box below the chat.' };
+    const missing = [...missingFrom(conv.contact), ...alsoMissing()];
+    if (missing.length) return { answer: 'missing details', missing, note: `Ask for these, without repeating the ones you have. ${byPhone ? 'Save them with save_details, then call book_call again.' : 'Email and phone are typed in the box below the chat.'}` };
 
     // The visitor has to say yes to this time and these details, in the message right after they were read out.
     const { name, email, phone } = conv.contact;
@@ -289,7 +290,7 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
 
   return {
     tools,
-    rules: () => rules(conv, clock()),
+    rules: () => rules(conv, clock(), byPhone),
     booked: () => hasCall(conv, clock()),
     async run(name, args) {
       try {

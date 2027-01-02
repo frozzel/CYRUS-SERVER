@@ -30,9 +30,10 @@ const FACT_RULES = 'For facts about the company use only this system prompt and 
 const plain = (text) => String(text || '').replace(/\*\*|__|`/g, '').replace(/^\s*(?:#{1,6}|[-*•])\s+/gm, '').replace(/\s?&\s?/g, ' and ').replace(/[<>]/g, '').trim();
 
 // history: [{ role: 'user' | 'ai', text }], ending with the question.
-function buildMessages({ question, history, references, missingFields, bookingRules }) {
+// systemPrompt: the phone line has its own (companyPhone/config.js).
+function buildMessages({ question, history, references, missingFields, bookingRules, systemPrompt = SYSTEM_PROMPT }) {
   const messages = [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: systemPrompt },
     { role: 'system', content: FACT_RULES },
     { role: 'system', content: bookingRules || NO_BOOKING },
     { role: 'user', content: 'Company reference data: ' + JSON.stringify(references) }
@@ -51,7 +52,7 @@ const usageOf = (usage) => {
 };
 
 // booking: the visitor's booking helper (services/booking.js), when Arwin may book calls.
-async function answer({ question, history = [], missingFields = [], conversationsId, name, tags, booking }) {
+async function answer({ question, history = [], missingFields = [], conversationsId, name, tags, booking, systemPrompt }) {
   const turn = startTurn({ question, conversationsId, name, model: CHAT_MODEL, tags });
 
   let references = [];
@@ -66,7 +67,7 @@ async function answer({ question, history = [], missingFields = [], conversation
     looked({ error: error.name });
   }
 
-  const messages = buildMessages({ question, history, references, missingFields, bookingRules: booking?.rules() });
+  const messages = buildMessages({ question, history, references, missingFields, bookingRules: booking?.rules(), systemPrompt });
   const ask = async (withTools) => {
     // The knowledge is already on the search step, so it isn't stored twice.
     const wrote = turn.step('reply', 'generation', { model: CHAT_MODEL, modelParameters: { reasoning_effort: REASONING_EFFORT }, input: messages.filter((m) => !String(m.content).startsWith('Company reference data: ')) });

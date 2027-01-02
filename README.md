@@ -114,6 +114,24 @@ node phone/fakeCall.js   # calls over a real WebSocket, with a pretend Twilio
 
 **Settings.** The line is off unless `PHONE_ENABLED=true`, and it needs `TWILIO_AUTH_TOKEN`. In Twilio, point the number's incoming-call webhook (POST) at `https://<your server>/api/phone/incoming`. Optional: `PHONE_VOICE` (`aoede`, `rachel` or `joanna`), `PHONE_PUBLIC_HOST`, `PHONE_CALL_MINUTES`, `PHONE_CALLS_PER_DAY`, `PHONE_MONTH_MINUTES`, `PHONE_OWN_NUMBERS` (no daily limit) and `PHONE_PAUSED`.
 
+## Company phone line (`/api/company-phone`)
+
+The same Arwin as the website, answering the company's own number. It is separate from the restaurant demo: its code is in [`companyPhone/`](companyPhone), and it uses the website's knowledge, prices, booking and lead hand-off.
+
+- **Your phone can ring first.** With `COMPANY_PHONE_RING_TO` set, calls Monday to Friday, 9 AM to 6 PM Eastern, ring that phone for about 20 seconds. You press 1 to take the call, so voicemail can never answer it. Otherwise, and after hours, Arwin answers.
+- **Made for listening.** Email addresses are spelled back letter by letter, and she waits while someone is still spelling. If a caller talks over her, only what they heard is kept.
+- **Asks which number to use.** A call can't be booked until the caller has agreed to the number they're calling from or given another.
+- **Books calls with the same rules as the website.** A yes counts only if the caller heard the time and details.
+- **Calls become leads** with a HubSpot note and an email ("New phone lead") when the call ends. Sales recordings, wrong numbers and hang-ups don't.
+- **Limits.** 10 minutes a call, 5 calls a day per caller and 200 minutes a month with Arwin. Twilio's requests must carry a valid signature.
+
+```bash
+npm run line:try         # type a call in the terminal; nothing is saved or sent
+npm run line:practice    # 10 made-up callers against the real model
+```
+
+**Settings.** Off unless `COMPANY_PHONE_ENABLED=true`. It needs `TWILIO_AUTH_TOKEN` from the account that owns the number. In Twilio, point the number's incoming-call webhook (POST) at `https://<your server>/api/company-phone/incoming`. Optional: `COMPANY_PHONE_RING_TO`, `COMPANY_PHONE_RING_SECONDS`, `COMPANY_PHONE_CALL_MINUTES`, `COMPANY_PHONE_CALLS_PER_DAY`, `COMPANY_PHONE_MONTH_MINUTES`, `COMPANY_PHONE_OWN_NUMBERS` (no daily limit; uses `PHONE_OWN_NUMBERS` if empty) and `COMPANY_PHONE_PAUSED`. `GET /api/company-phone/health` with `x-admin-key` shows what is ready.
+
 ## Job search memory (`/memory/mcp`)
 
 A private assistant for my own job search, kept fully separate from Arwin (its own route, key, login and MongoDB database). It gives any MCP-capable AI tool one shared record of the search, so a new chat already knows what happened.
@@ -150,6 +168,7 @@ Arwin started on OpenAI's Assistants / Agent Builder, using file search over upl
 | POST | `/api/phone/incoming` · `/api/phone/ended` | Twilio's call webhooks (signature required) |
 | WebSocket | `/api/phone/relay` | Live call text to and from Twilio ConversationRelay (signature required) |
 | GET/POST | `/api/phone/health` · `/simulate` · `/orders` · `/calls/:callSid` | Phone line checks and test calls; needs `x-admin-key` |
+| POST · WebSocket | `/api/company-phone/*` | Company phone line: Twilio's webhooks and live calls (signature required). `GET /health` needs `x-admin-key` |
 | GET/POST/PUT | `/api/square/*` | Local admin/test routes for the Square sandbox (health, locations, catalog sync, orders, pay, pickup status, call trace). Off unless `SQUARE_ROUTES_ENABLED=true`; needs `x-admin-key` |
 
 ## Run it locally

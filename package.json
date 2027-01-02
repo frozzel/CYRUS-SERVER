@@ -13,6 +13,8 @@
     "booking:check": "node scripts/checkBooking.js",
     "arwin:book": "node evals/arwin/bookings.js",
     "arwin:test": "node evals/arwin/run.js",
+    "line:try": "node companyPhone/try.js",
+    "line:practice": "node companyPhone/practice.js",
     "menu:seed": "node scripts/seedMenu.js",
     "memory:check": "node memory/scripts/check.js",
     "memory:check:services": "node memory/scripts/check-services.js",

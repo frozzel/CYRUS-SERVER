@@ -53,6 +53,8 @@ if (process.env.PHONE_ENABLED === 'true') {
   // The calls page, at /phone. Same password as the job dashboard, separate sign-in
   if (process.env.JOB_DASHBOARD_PASSWORD) app.use('/phone', require('./phone/board.js').createRouter());
 }
+// The company's own phone line (companyPhone/). Off unless COMPANY_PHONE_ENABLED=true
+if (process.env.COMPANY_PHONE_ENABLED === 'true') app.use('/api/company-phone', require('./companyPhone/route.js').createRouter());
 // HubSpot MCP endpoint: off unless HUBSPOT_MCP_ENABLED=true, and it needs x-admin-key (routes/mcp.js)
 app.use('/mcp', mcpRouter);
 // Job search memory (memory/README.md): its own key and database. Off unless JOB_MEMORY_KEY is set
@@ -67,6 +69,8 @@ if (process.env.JOB_MEMORY_KEY) {
 const server = require('http').Server(app); // import http
 // Live phone calls: Twilio connects here over a WebSocket (phone/relay.js)
 if (process.env.PHONE_ENABLED === 'true') require('./phone/relay.js').attach(server);
+// Has to come after the restaurant line, and passes its calls on to it
+if (process.env.COMPANY_PHONE_ENABLED === 'true') require('./companyPhone/relay.js').attach(server);
 const PORT = process.env.PORT || 8080;
 
 /////////////////////// test server running ///////////////////////

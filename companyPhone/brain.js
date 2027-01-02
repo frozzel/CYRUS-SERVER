@@ -3,6 +3,7 @@
 const { answer } = require('../services/arwin');
 const booking = require('../services/booking');
 const { SYSTEM_PROMPT, LINES, digits } = require('./config');
+const { heardEmail } = require('./speech');
 
 const MAX_TEXT = 1000;
 const KEEP_TIMES = 4 * 60 * 1000; // reading the calendars takes a second or more, so not on every turn
@@ -59,7 +60,10 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
       if (NAME.test(clean)) keep('name', clean); else problems.push('That does not look like a name. Ask for it again.');
     }
     if (email) {
-      const clean = oneLine(email, 120).toLowerCase();
+      // What they spelled counts for more than how the model put it together.
+      const typed = oneLine(email, 120).toLowerCase().replace(/\s+/g, '');
+      const heard = heardEmail(conv.messages.filter((m) => m.role === 'user').at(-1)?.text || '');
+      const clean = heard && (heard.spelled || !EMAIL.test(typed)) ? heard.email : typed;
       if (EMAIL.test(clean)) {
         if (clean !== conv.contact?.email) notes.push('Read the email address back and ask if it is right, unless you are about to read back a booking.');
         keep('email', clean);

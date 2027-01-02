@@ -12,7 +12,7 @@ const { newConversation } = require('./relay');
 
 const MOST_TURNS = 12;
 const EMAIL = 'jamie.carter@example.org';
-const SPELLED = 'J A M I E dot C A R T E R at example dot org';
+const SPELLED = 'J A M I E dot C A R T E R@example.org.'; // how the phone writes it down
 
 // answers: what this caller says when Arwin asks about something. check: what went wrong, or nothing.
 const has = (v, what) => (v ? [] : [what]);

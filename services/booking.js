@@ -255,7 +255,7 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
     const asked = conv.booking?.asked === details && turn === conv.booking.askedAt + 1;
     if (!asked || !saidYes(latest)) {
       await remember({ asked: details, askedAt: turn });
-      return { answer: 'ask for a yes', time: label(start), name, email, phone, note: 'Not booked yet. Read back the day, time, phone number and email in one or two short sentences, and ask if you should book it.' };
+      return { answer: 'ask for a yes', time: label(start), name, email, phone, note: byPhone ? 'Not booked yet. Say the day, the time and the email address in one short sentence, and ask if you should book it. Leave out the phone number: they agreed to it already.' : 'Not booked yet. Read back the day, time, phone number and email in one or two short sentences, and ask if you should book it.' };
     }
 
     if (await db.tooMany(now)) { console.warn('Call not booked: too many bookings in 24 hours'); return giveUp(); }

@@ -1,5 +1,5 @@
 // One live call: takes what Twilio hears, one turn at a time, and sends back what to say.
-const { aloud, unfinished } = require('./speech');
+const { aloud, unfinished, talkTime } = require('./speech');
 const { LINES } = require('./config');
 
 const MS_PER_LETTER = 65; // about how long speech takes
@@ -18,7 +18,8 @@ function createSession({ send, open, done, callMinutes = 10, fillerMs = 2000, bu
     if (closed) return '';
     const words = aloud(text);
     send({ type: 'text', token: words, last: true });
-    doneTalkingAt = Math.max(Date.now(), doneTalkingAt) + words.length * letterMs;
+    spoken = null; // an interruption is about this line now
+    doneTalkingAt = Math.max(Date.now(), doneTalkingAt) + talkTime(words, letterMs);
     return words;
   };
 
@@ -74,7 +75,8 @@ function createSession({ send, open, done, callMinutes = 10, fillerMs = 2000, bu
         lastReply = out.reply;
         // Time ran out while she was thinking: only a booking is still worth saying.
         if (overtime && !out.mustSay) return;
-        spoken = { words: speak(out.reply), asked: out.asked };
+        const words = speak(out.reply);
+        spoken = { words, asked: out.asked };
         await brain.said(out.reply);
         if (overtime) { hangUp('time'); return; }
         if (out.ending === 'spam') spam = true;
@@ -104,7 +106,8 @@ function createSession({ send, open, done, callMinutes = 10, fillerMs = 2000, bu
     doneTalkingAt = Date.now();
     if (running || !spoken || !brain) return;
     const words = String(utterance || '').trim();
-    const start = Math.max(0, spoken.words.indexOf(words.slice(0, 20)));
+    const start = spoken.words.indexOf(words.slice(0, 20));
+    if (start < 0) return; // not her last answer, so nothing of it was cut off
     const end = start + words.length;
     const { words: all, asked } = spoken;
     if (end >= all.length * 0.95) return;

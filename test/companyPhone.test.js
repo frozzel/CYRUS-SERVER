@@ -8,7 +8,7 @@ const leads = require('../services/leads');
 const booking = require('../services/booking');
 const { mask } = require('../services/tracing');
 const demo = require('../phone/relay');
-const { aloud, unfinished } = require('../companyPhone/speech');
+const { aloud, unfinished, heardEmail } = require('../companyPhone/speech');
 const { officeOpen, callerNumber, settings, LINES, SYSTEM_PROMPT } = require('../companyPhone/config');
 const { createBrain } = require('../companyPhone/brain');
 const { createSession } = require('../companyPhone/session');
@@ -26,6 +26,7 @@ const quiet = (t) => { for (const level of ['error', 'warn', 'info']) t.mock.met
 
 test('addresses, numbers and prices are written the way they are heard', () => {
   assert.equal(aloud('I have jamie.c2@gmail.com, right?'), 'I have J, A, M, I, E, dot, C, two, at gmail dot com, right?');
+  assert.equal(aloud('It goes to jamie.c2@gmail.com.'), 'It goes to jamie dot c2 at gmail dot com.');
   assert.equal(aloud('Email admin@cyrusgroupinnovations.com.'), 'Email admin at cyrus group innovations dot com.');
   assert.equal(aloud('Is (470) 555-0142 best? Or 4045550123?'), 'Is four seven zero, five five five, zero one four two best? Or four zero four, five five five, zero one two three?');
   assert.equal(aloud('From $2,500, or $150 to $400 a month.'), 'From 2,500 dollars, or 150 dollars to 400 dollars a month.');
@@ -37,6 +38,14 @@ test('she waits while someone is still spelling or reading out a number', () => 
   assert.ok(unfinished('404 555', 'What is the best number?'));
   for (const text of ['jamie@example.org', 'Yes, that works.', 'How much is a chatbot?', 'I need a website']) assert.ok(!unfinished(text), text);
   assert.ok(!unfinished('404-555-0123', 'What is the best number?'));
+});
+
+// The first one is how a real call was written down.
+test('an email address is put together from how it was heard', () => {
+  for (const text of ['F R O Z Z E L@me.com.', 'Yeah. f r o z z e l@me.com', 'f, r, o, z, z, e, l at m e dot com.', "It's F-R-O-Z-Z-E-L at me dot com", 'f r o double z e l at me dot com', 'F as in Frank, r o z z e l at me dot com', 'It is frozzle at me dot com, F R O Z Z E L']) assert.deepEqual(heardEmail(text), { email: 'frozzel@me.com', spelled: true }, text);
+  assert.deepEqual(heardEmail('J A M I E dot C A R T E R two at example dot org'), { email: 'jamie.carter2@example.org', spelled: true });
+  assert.deepEqual(heardEmail('jamie underscore carter at example dot co dot uk'), { email: 'jamie_carter@example.co.uk', spelled: false });
+  for (const text of ['Yes, please.', 'Wednesday at 2', 'Meet me at the office', 'f r o z z']) assert.equal(heardEmail(text), null, text);
 });
 
 test('office hours and hidden numbers', () => {
@@ -171,6 +180,15 @@ test('she asks a hidden caller for a number once before hanging up, but not a sa
   assert.equal((await caller('+14045550123', 'done').turn('bye')).ending, 'done');
 });
 
+test('a spelled email address is saved the first time, whatever the model makes of it', async (t) => {
+  noSaving(t);
+  for (const [said, given, saved] of [['F R O Z Z E L@me.com.', 'f r o z z e l@me.com', 'frozzel@me.com'], ['F R O Z Z E L@me.com.', 'L@me.com', 'frozzel@me.com'], ['frozzel at me dot com', 'frozzel@me', 'frozzel@me.com'], ['No, with one Z', 'frozel@me.com', 'frozel@me.com']]) {
+    const conv = newConversation(SID, '+14045550123');
+    await createBrain({ conv, callerId: '4045550123', canBook: false, ask: async ({ booking: helper }) => { await helper.run('save_details', { email: given }); return { reply: 'ok' }; } }).turn(said);
+    assert.equal(conv.contact.email, saved);
+  }
+});
+
 /* ---- Session ---- */
 function call({ turn, ...options } = {}) {
   const sent = [], said = [], results = [], log = [];
@@ -236,6 +254,23 @@ test('only what the caller heard is kept when they talk over her', async () => {
   c.s.message({ type: 'interrupt', utteranceUntilInterrupt: 'Thursday at' }); await pause(5);
   assert.deepEqual(c.log.at(-1), ['cut', 'Thursday at', true]);
   await c.s.close();
+});
+
+// From a real call, January 1: she asked "Are you still there?" after the read-back, and the yes was thrown away.
+test('answering "are you still there" does not undo the read-back', async () => {
+  const c = call({ turn: () => ({ reply: 'Thursday at 10 AM. Should I book that for you?', asked: true }), quietMs: 40 });
+  await c.start();
+  c.say('Thursday'); await pause(60);
+  assert.equal(c.words().at(-1), LINES.stillThere);
+  await c.s.message({ type: 'interrupt', utteranceUntilInterrupt: 'Are you' });
+  assert.ok(!c.log.some((x) => x[0] === 'cut'));
+  await c.s.close();
+  const d = call({ turn: () => ({ reply: 'Thursday at 10 AM. Should I book that for you?', asked: true }) });
+  await d.start();
+  d.say('Thursday'); await pause(10);
+  await d.s.message({ type: 'interrupt', utteranceUntilInterrupt: 'something else entirely' });
+  assert.ok(!d.log.some((x) => x[0] === 'cut'));
+  await d.s.close();
 });
 
 test('two failures in a row end the call politely, and it is marked as failed', async (t) => {

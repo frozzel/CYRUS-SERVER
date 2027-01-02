@@ -139,6 +139,19 @@ test('the last missing detail leads straight to the read-back, and the calendars
   assert.equal(reads, 1);
 });
 
+test('she asks a hidden caller for a number once before hanging up, but not a sales recording', async (t) => {
+  noSaving(t);
+  const caller = (from, reason) => {
+    const conv = newConversation(SID, from);
+    return createBrain({ conv, callerId: callerNumber(from), canBook: false, ask: async ({ booking: helper }) => { await helper.run('end_call', { reason }); return { reply: 'ok' }; } });
+  };
+  const hidden = caller('anonymous', 'done');
+  assert.equal((await hidden.turn('bye')).ending, null);
+  assert.equal((await hidden.turn("No, I'd rather not")).ending, 'done');
+  assert.equal((await caller('anonymous', 'spam').turn('Press one now')).ending, 'spam');
+  assert.equal((await caller('+14045550123', 'done').turn('bye')).ending, 'done');
+});
+
 /* ---- Session ---- */
 function call({ turn, ...options } = {}) {
   const sent = [], said = [], results = [], log = [];

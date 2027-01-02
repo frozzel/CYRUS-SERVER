@@ -116,6 +116,25 @@ test('a call is booked only after a yes to something the caller heard', async (t
   assert.ok(out.mustSay);
 });
 
+// From the first real call, January 1: a cancelled call whose time was hidden by a job search event.
+test('an earlier cancelled call never blocks a new one, and a refusal is not asked again', async (t) => {
+  for (const free of [true, false]) {
+    noSaving(t); quiet(t);
+    const start = new Date('2027-01-07T15:00:00Z'), id = start.toISOString();
+    const conv = newConversation(SID, '+14045550123');
+    conv.set('contact.name', 'Jamie Carter'); conv.set('contact.email', 'jamie@example.org');
+    const old = new Conversation({ conversationsId: 'old', booking: { status: 'booked', start: new Date('2027-01-06T18:30:00Z'), bookedAt: new Date('2027-01-04T18:00:00Z') } });
+    const answers = [];
+    const brain = createBrain({ conv, callerId: '4045550123', canBook: true, ask: async ({ booking: helper }) => { await helper.run('save_details', { phone: '470 555 0142' }); const r = await helper.run('book_call', { id }); answers.push(r.answer); return { reply: 'Should I book it?' }; }, bookingOptions: {
+      clock: () => OPEN, times: async () => [start], free: async () => free, notify: async () => {}, book: async () => ({ calendarEventId: 'x' }),
+      db: { save: async () => {}, claim: async () => true, tooMany: async () => false, upcoming: async () => [old] }
+    } });
+    for (const line of ['The first one', 'Yes', 'Thank you']) { const out = await brain.turn(line); await brain.said(out.reply); }
+    assert.deepEqual(answers, free ? ['ask for a yes', 'booked', 'already booked'] : ['ask for a yes', 'not booked', 'not booked']);
+    assert.equal(old.booking.status, free ? 'cancelled' : 'booked');
+  }
+});
+
 test('the last missing detail leads straight to the read-back, and the calendars are read once', async (t) => {
   noSaving(t); quiet(t);
   const start = new Date('2027-01-07T15:00:00Z'), id = start.toISOString();

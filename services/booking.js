@@ -53,10 +53,13 @@ async function quickly(what, run, wait = 4000) {
   }
 }
 
+const inHubspot = async () => (await Promise.all([0, 1].map((monthOffset) => quickly('HubSpot open times', () => hubspot.openTimes(page(), { minutes: MINUTES, monthOffset }))))).flatMap((m) => m.times);
+// Free in HubSpot, whatever is on the Job Search calendar. Tells whether a booked call was cancelled.
+const freeInHubspot = async (start) => (await inHubspot()).some((t) => +t === +start);
+
 let cached = { at: 0, times: [] };
 async function readTimes(now) {
-  const months = await Promise.all([0, 1].map((monthOffset) => quickly('HubSpot open times', () => hubspot.openTimes(page(), { minutes: MINUTES, monthOffset }))));
-  const all = [...new Map(months.flatMap((m) => m.times).map((t) => [+t, t])).values()].sort((a, b) => a - b).filter((t) => !breaks(t, now));
+  const all = [...new Map((await inHubspot()).map((t) => [+t, t])).values()].sort((a, b) => a - b).filter((t) => !breaks(t, now));
   let busy = [];
   if (all.length) {
     // If this calendar can't be read, nothing is offered: better than double-booking an interview.
@@ -173,7 +176,7 @@ const database = {
 const FOLLOW_UP = 'Say that you could not book it from here, and that the team will reach out to set the time. Do not say that it is booked.';
 
 // The booking helper for one visitor: { tools, rules, run, booked }.
-function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = database, notify, clock = () => new Date(), byPhone = false, alsoMissing = () => [] } = {}) {
+function forVisitor(conv, { times = openTimes, free = times === openTimes ? freeInHubspot : async (start, now) => (await times({ now, fresh: true })).some((t) => +t === +start), book = hubspot.bookMeeting, db = database, notify, clock = () => new Date(), byPhone = false, alsoMissing = () => [] } = {}) {
   const option = (date) => ({ id: date.toISOString(), say: label(date) });
   const remember = async (fields) => {
     const set = Object.fromEntries(Object.entries(fields).map(([k, v]) => [`booking.${k}`, v]));
@@ -191,11 +194,14 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
     return picks.map(option);
   };
 
+  // It can't be booked now. Forget the read-back, so a "thank you" doesn't start it again.
+  const giveUp = async () => { await remember({ asked: '' }); return { answer: 'not booked', note: FOLLOW_UP }; };
+
   // HubSpot doesn't tell us when someone cancels, but their time is open again.
   async function cancelled(other, now) {
     const { start, bookedAt } = other.booking;
     // A new booking can take a while to show, so an open time means nothing right away.
-    if (!start || start <= now || now - bookedAt < 10 * MINUTE || !(await times({ now, fresh: true })).some((t) => +t === +start)) return false;
+    if (!start || start <= now || now - bookedAt < 10 * MINUTE || !(await free(start, now))) return false;
     other.set('booking.status', 'cancelled');
     await db.save(other, { 'booking.status': 'cancelled' });
     console.info('Call was cancelled', { start: start.toISOString() });
@@ -252,9 +258,9 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
       return { answer: 'ask for a yes', time: label(start), name, email, phone, note: 'Not booked yet. Read back the day, time, phone number and email in one or two short sentences, and ask if you should book it.' };
     }
 
-    if (await db.tooMany(now)) return { answer: 'not booked', note: FOLLOW_UP };
+    if (await db.tooMany(now)) { console.warn('Call not booked: too many bookings in 24 hours'); return giveUp(); }
     for (const other of await db.upcoming(email, now)) {
-      if (!(await cancelled(other, now))) return { answer: 'not booked', note: FOLLOW_UP };
+      if (!(await cancelled(other, now))) { console.warn('Call not booked: this email address has another call coming up'); return giveUp(); }
     }
     if (!(await open(true))) return { answer: 'not open', note: 'Someone just took that time. Call find_times now and offer others.' };
     if (!(await db.claim(conv))) return { answer: 'not booked', note: FOLLOW_UP };
@@ -306,4 +312,4 @@ function forVisitor(conv, { times = openTimes, book = hubspot.bookMeeting, db = 
   };
 }
 
-module.exports = { enabled, forVisitor, openTimes, forget, quickly, timesSaid, breaks, clashes, saidYes, claimsBooked, label, eastern, missingFrom, MINUTES, page };
+module.exports = { enabled, forVisitor, openTimes, freeInHubspot, forget, quickly, timesSaid, breaks, clashes, saidYes, claimsBooked, label, eastern, missingFrom, MINUTES, page };

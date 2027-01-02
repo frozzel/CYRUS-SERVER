@@ -44,7 +44,8 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
   const missing = () => [...booking.missingFrom(conv.contact), ...askNumber()];
   // The number came up, in her last question or in what they just said.
   const numberCameUp = () => [conv.messages.filter((m) => m.role === 'ai').at(-1)?.text, conv.messages.filter((m) => m.role === 'user').at(-1)?.text].some((text) => /\bnumber\b|\bcalling from\b|\bcaller id\b|\breach (?:you|me)\b/i.test(text || ''));
-  const booker = canBook ? booking.forVisitor(conv, { ...bookingOptions, times, byPhone: true, alsoMissing: askNumber }) : null;
+  const booker = canBook ? booking.forVisitor(conv, { ...(!bookingOptions?.times && { free: booking.freeInHubspot }), ...bookingOptions, times, byPhone: true, alsoMissing: askNumber }) : null;
+  let refused = false; // she already said that it could not be booked
   let needsDetails = null; // the time they chose, while a name or email address is still missing
   let ending = null; // the reason, once she wants to hang up
   let askedForNumber = false; // stopped her once from hanging up on someone nobody can reach
@@ -114,8 +115,11 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
       }
       if (name === 'end_call') { ending = args?.reason === 'spam' ? 'spam' : 'done'; return { ok: true, note: 'Say one short goodbye now. Do not ask anything.' }; }
       if (!booker) return { error: 'There is no such tool' };
+      const latest = conv.messages.filter((m) => m.role === 'user').at(-1)?.text || '';
+      if (refused && name === 'book_call' && !/\b(?:book|schedul\w*|try|again|time|\w+day|tomorrow|[ap]\.?m)\b|\d/i.test(latest)) return { answer: 'not booked', note: 'You already told them that the team will reach out to set the time. Do not offer to book it again. Ask if they need anything else, or say goodbye.' };
       const before = conv.booking?.asked;
       const result = await booker.run(name, args);
+      refused = result.answer === 'not booked';
       needsDetails = result.answer === 'missing details' ? result.times?.[0]?.id || args?.id || null : null;
       if (result.answer === 'ask for a yes' || conv.booking?.asked !== before) askedNow = true;
       return result;

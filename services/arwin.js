@@ -99,13 +99,18 @@ async function answer({ question, history = [], missingFields = [], conversation
       message = await ask(step < MAX_STEPS);
     }
     let reply = plain(message.content);
+    // Now and then the model uses its tools and then says nothing.
+    if (!reply && booking) {
+      messages.push({ role: 'system', content: 'You have not said anything yet. Reply now in one or two short sentences, following what the tools just answered. If they gave open times, say them.' });
+      reply = plain((await ask(false)).content);
+    }
     // Whatever the model writes, a call is only "booked" when it is.
     if (claimsBooked(reply) && !booking?.booked()) {
       messages.push({ role: 'assistant', content: reply }, { role: 'system', content: 'That is not true: no call is booked. Write the reply again without saying or hinting that it is.' });
       reply = plain((await ask(false)).content);
       if (claimsBooked(reply)) reply = NOT_BOOKED;
     }
-    reply ||= NOT_BOOKED;
+    reply ||= booking?.fallback || NOT_BOOKED;
     turn.end({ output: reply });
     return { reply, references };
   } catch (err) {

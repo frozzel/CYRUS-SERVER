@@ -28,6 +28,23 @@ const endTool = { type: 'function', function: {
   parameters: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: { type: 'string', enum: ['done', 'spam'] } } }
 } };
 
+// She may hang up only on someone who sounds finished. On their first line that takes more than a thank you.
+const GOODBYE = /\b(?:bye|goodbye|wrong number|never ?mind|hang(?:ing)? up|(?:got to|gotta|have to) go)\b/i;
+const FINISHED = /\b(?:no|nope|nothing|that['’]?s (?:all|it|everything)|that is (?:all|it|everything)|all set|i['’]?m (?:good|fine|done)|thanks?|thank you|have a (?:good|great|nice)|take care|talk (?:to you )?(?:later|soon)|see you|ok|okay|great|perfect|sounds good|will do)\b/i;
+
+// The model sometimes makes up a name, email address or number. Only what came up on the call is kept.
+const letters = (text) => String(text || '').normalize('NFD').toLowerCase().replace(/[^\p{L}]/gu, '');
+const DIGIT_WORDS = /\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double)\b/gi;
+const soundsLikeNumber = (text) => digits(text).length >= 7 || (String(text || '').match(DIGIT_WORDS) || []).length >= 7;
+const CLOCK = /\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\b/i;
+// The open times as she says them, for when the model looks them up and leaves them out.
+function offerLine({ requested, times }) {
+  const [day] = times[0].say.split(' at ');
+  const hours = times.map((x) => x.say.split(' at ')[1].replace(' Eastern', ''));
+  const list = hours.length > 1 ? `${hours.slice(0, -1).join(', ')} or ${hours.at(-1)}` : hours[0];
+  return `${requested === 'not open' ? 'That time is not open. ' : ''}On ${day}, I have ${list} Eastern. ${hours.length > 1 ? 'Which one works' : 'Does that work'}, or would you like another time that day?`;
+}
+
 const oneLine = (value, most) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, most);
 
 // Open times, read once when the call starts. A fresh list is still read right before a booking.
@@ -50,21 +67,31 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
   let needsDetails = null; // the time they chose, while a name or email address is still missing
   let ending = null; // the reason, once she wants to hang up
   let askedForNumber = false; // stopped her once from hanging up on someone nobody can reach
+  let offer = null; // open times looked up this turn, which the caller has to hear
   let askedNow = false; // this turn read a booking back
+
+  const lastOf = (role) => conv.messages.filter((m) => m.role === role).at(-1)?.text || '';
+  const sheSaid = (pattern) => pattern.test(lastOf('ai'));
+  const nameHeard = (name) => { const all = conv.messages.filter((m) => m.role === 'user').map((m) => letters(m.text)); return sheSaid(/\bname\b|\bspell/i) || name.split(' ').every((part) => all.some((text) => text.includes(letters(part)))); };
+  const emailHeard = () => sheSaid(/e-?mail|\bspell|@/i) || conv.messages.some((m) => m.role === 'user' && /@|\bdot\b/i.test(m.text));
+  const phoneHeard = () => sheSaid(/\bnumber\b/i) || conv.messages.some((m) => m.role === 'user' && soundsLikeNumber(m.text));
+  const NOT_SAID = (what) => `The caller never gave ${what}. Do not make one up: ask for it when you need it.`;
 
   function saveDetails({ name, email, phone, company, needs, use_caller_number: useCallerNumber }) {
     const saved = [], problems = [], notes = [];
     const keep = (field, value) => { conv.set(`contact.${field}`, value); saved.push(field); };
     if (name) {
       const clean = oneLine(name, 80);
-      if (NAME.test(clean)) keep('name', clean); else problems.push('That does not look like a name. Ask for it again.');
+      if (clean !== conv.contact?.name && !nameHeard(clean)) problems.push(NOT_SAID('that name'));
+      else if (NAME.test(clean)) keep('name', clean); else problems.push('That does not look like a name. Ask for it again.');
     }
     if (email) {
       // What they spelled counts for more than how the model put it together.
       const typed = oneLine(email, 120).toLowerCase().replace(/\s+/g, '');
       const heard = heardEmail(conv.messages.filter((m) => m.role === 'user').at(-1)?.text || '');
       const clean = heard && (heard.spelled || !EMAIL.test(typed)) ? heard.email : typed;
-      if (EMAIL.test(clean)) {
+      if (!heard && clean !== conv.contact?.email && !emailHeard()) problems.push(NOT_SAID('that email address'));
+      else if (EMAIL.test(clean)) {
         if (clean !== conv.contact?.email) notes.push('Read the email address back and ask if it is right, unless you are about to read back a booking.');
         keep('email', clean);
       } else problems.push('That is not a complete email address. Ask them to spell it.');
@@ -75,7 +102,8 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
       else problems.push('Ask them first whether to use the number they are calling from or another one.');
     } else if (phone) {
       const clean = digits(phone);
-      if (clean.length === 10) {
+      if (clean !== conv.contact?.phone && !phoneHeard()) problems.push(NOT_SAID('that number'));
+      else if (clean.length === 10) {
         if (clean !== conv.contact?.phone) notes.push('Read the phone number back.');
         numberAgreed = true;
         keep('phone', clean);
@@ -100,6 +128,7 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
     tools: [...(booker?.tools || []), detailsTool, endTool],
     rules: () => `${booker ? booker.rules() : noBooking}\n${facts()}`,
     booked: () => Boolean(booker?.booked()),
+    fallback: LINES.again, // when the model says nothing
     async run(name, args) {
       const result = await helper.use(name, args);
       onTool?.(name, args, result);
@@ -117,12 +146,18 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
         askedForNumber = true;
         return { ok: false, note: 'Do not say goodbye yet. Their number is hidden and nobody can reach them. Ask in one short sentence for a phone number, so that Dennis can get back to them. If they do not want to give one, end the call.' };
       }
+      if (name === 'end_call' && args?.reason !== 'spam') {
+        const lines = conv.messages.filter((m) => m.role === 'user');
+        const last = lines.at(-1)?.text || '';
+        if (!GOODBYE.test(last) && (lines.length < 2 || !FINISHED.test(last))) return { ok: false, note: 'Do not hang up and do not say goodbye: they have not said that they are finished. Answer what they just said, or ask the next question.' };
+      }
       if (name === 'end_call') { ending = args?.reason === 'spam' ? 'spam' : 'done'; return { ok: true, note: 'Say one short goodbye now. Do not ask anything.' }; }
       if (!booker) return { error: 'There is no such tool' };
       const latest = conv.messages.filter((m) => m.role === 'user').at(-1)?.text || '';
       if (refused && name === 'book_call' && !/\b(?:book|schedul\w*|try|again|time|\w+day|tomorrow|[ap]\.?m)\b|\d/i.test(latest)) return { answer: 'not booked', note: 'You already told them that the team will reach out to set the time. Do not offer to book it again. Ask if they need anything else, or say goodbye.' };
       const before = conv.booking?.asked;
       const result = await booker.run(name, args);
+      offer = result.times?.length && (!result.answer || result.answer === 'not open') ? result : null;
       refused = result.answer === 'not booked';
       needsDetails = result.answer === 'missing details' ? result.times?.[0]?.id || args?.id || null : null;
       if (result.answer === 'ask for a yes' || conv.booking?.asked !== before) askedNow = true;
@@ -144,11 +179,12 @@ function createBrain({ conv, callerId, ask = answer, canBook = booking.enabled()
     // Returns { reply, ending, mustSay }. mustSay: something was done that the caller has to hear about.
     async turn(text) {
       const said = oneLine(text, MAX_TEXT);
-      ending = null; askedNow = false;
+      ending = null; askedNow = false; offer = null;
       const before = bookingStatus();
       add('user', said);
       await save();
-      const { reply } = await ask({ question: said, history: conv.messages, conversationsId: conv.conversationsId, name: conv.contact?.name, tags, booking: helper, systemPrompt: SYSTEM_PROMPT });
+      let { reply } = await ask({ question: said, history: conv.messages, conversationsId: conv.conversationsId, name: conv.contact?.name, tags, booking: helper, systemPrompt: SYSTEM_PROMPT });
+      if (offer && !ending && !CLOCK.test(reply)) reply = offerLine(offer);
       const changed = bookingStatus() !== before && ['booked', 'unsure'].includes(bookingStatus());
       return { reply, ending, mustSay: changed, asked: askedNow };
     },

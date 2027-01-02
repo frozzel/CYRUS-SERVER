@@ -127,7 +127,7 @@ The same Arwin as the website, answering the company's own number. It is separat
 
 ```bash
 npm run line:try         # type a call in the terminal; nothing is saved or sent
-npm run line:practice    # 10 made-up callers against the real model
+npm run line:practice    # 13 made-up callers against the real model
 ```
 
 **Settings.** Off unless `COMPANY_PHONE_ENABLED=true`. It needs `TWILIO_AUTH_TOKEN` from the account that owns the number. In Twilio, point the number's incoming-call webhook (POST) at `https://<your server>/api/company-phone/incoming`. Optional: `COMPANY_PHONE_RING_TO`, `COMPANY_PHONE_RING_SECONDS`, `COMPANY_PHONE_CALL_MINUTES`, `COMPANY_PHONE_CALLS_PER_DAY`, `COMPANY_PHONE_MONTH_MINUTES`, `COMPANY_PHONE_OWN_NUMBERS` (no daily limit; uses `PHONE_OWN_NUMBERS` if empty) and `COMPANY_PHONE_PAUSED`. `GET /api/company-phone/health` with `x-admin-key` shows what is ready.

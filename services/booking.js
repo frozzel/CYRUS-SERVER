@@ -123,6 +123,18 @@ const tools = [
     parameters: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', description: 'The id of the time, exactly as find_times gave it' } } }
   } }
 ];
+// On the phone she asks for a day first, so a list of days is never read out.
+const phoneTools = tools.map((tool) => (tool.function.name !== 'find_times' ? tool : { ...tool, function: { ...tool.function,
+  description: 'Looks up open times on one day for the free 30-minute phone consultation. Use it only after the caller has named a day. Until then, just ask which day works best. Call it again when they name another day or time. Call it before you mention any time.' } }));
+
+// Did the caller say anything about when? Then she may look up a day without asking first.
+const DAY_SAID = /\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|week(?:end|day)?s?|january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}(?:st|nd|rd|th)|first|second|third|\w+(?:teenth|tieth)|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth)\b|\b\d{1,2}\/\d{1,2}\b/i;
+const ANY_DAY = /\b(?:any ?(?:day|time)|soon(?:est)?|asap|as early as|earliest|next (?:available|open)|first (?:available|open)|when ?ever|what ?ever|you (?:pick|choose)|(?:doesn['’]?t|does not) matter|flexible)\b/i;
+
+// They asked for the weekend and for no other day.
+const WEEKEND = /\b(?:saturdays?|sundays?|(?<!after (?:the |this )?)weekends?)\b/i;
+const WEEKDAY = /\b(?:mon|tues|wednes|thurs|fri)days?\b/i;
+const onlyWeekend = (text) => WEEKEND.test(text) && !WEEKDAY.test(text) && !ANY_DAY.test(text);
 
 // The site keeps one chat per visitor for months, so an old call must not block a new one.
 const hasCall = (conv, now) => conv.booking?.status === 'booked' && conv.booking.start > now;
@@ -146,7 +158,7 @@ function rules(conv, now = new Date(), byPhone = false) {
   const booked = hasCall(conv, now) && `This visitor's call is booked for ${label(conv.booking.start)}. To change or cancel it, they use the links in the confirmation email. You cannot change it or book a second one. If they say that they cancelled it and want a new time, use find_times as usual: book_call checks whether the old call is gone.`;
   return [
     `You can book the free consultation yourself. It is a 30-minute phone call: Dennis calls the visitor. It is phone only, never video. Times are Monday to Friday, 10 AM to 4 PM Eastern, at least 24 hours ahead. It is now ${sayDay(now)}, ${eastern(now).date}, ${sayTime(now)} Eastern. The coming weekdays: ${days.join(', ')}.`,
-    booked || `When a visitor wants a call, a consultation or a meeting, use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern". Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ${byPhone ? 'save each with save_details. Ask for the name first, then ask whether the number they are calling from is the best one or they want to give another, then ask them to spell their email address. If they do not want to give an email address, the call cannot be booked, so take a message instead and say that Dennis will call them back.' : 'ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead.'} When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.`,
+    booked || `When a visitor wants a call, a consultation or a meeting, ${byPhone ? 'first ask which day works best for them, and name no days or times yet. Once they name a day, call find_times with that date and offer the open times it gives, up to three, then ask which one works or if they would like another time that day. If they already named a day, do not ask for it again. Say the day once and then only the times, such as "On Monday, January 4, I have 10 AM, 1 PM or 3:30 PM Eastern".' : 'use find_times and offer two or three times, or answer about the time they asked for. Say times as "Monday, January 4 at 10 AM Eastern".'} Never mention a time that find_times did not return, and never read out an id. Booking needs their first and last name, email address and phone number: ${byPhone ? 'save each with save_details. Ask for the name first, then ask whether the number they are calling from is the best one or they want to give another, then ask them to spell their email address. If they do not want to give an email address, the call cannot be booked, so take a message instead and say that Dennis will call them back.' : 'ask for the name first, then for the email and phone together, typed in the box below the chat. If they do not want to give a phone number, the call cannot be booked, so offer that the team follows up by email instead.'} When they name a day and a time, or switch to another time, call find_times with it in the same reply. When they pick a time you offered, call book_call with its id. Do what the answer says, and do not ask whether to book before that. Never say that a call is booked unless book_call answered "booked" or you were told here that it is.`,
     ...(known && !booked ? [known] : [])
   ].join('\n');
 }
@@ -194,6 +206,9 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
     return picks.map(option);
   };
 
+  // Up to three, from early to late in the day.
+  const acrossDay = (list) => (list.length <= 3 ? list : [list[0], list[Math.floor((list.length - 1) / 2)], list.at(-1)]).map(option);
+
   // It can't be booked now. Forget the read-back, so a "thank you" doesn't start it again.
   const giveUp = async () => { await remember({ asked: '' }); return { answer: 'not booked', note: FOLLOW_UP }; };
 
@@ -213,6 +228,19 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
     if (!open.length) return { times: [], note: `There are no open times right now. ${FOLLOW_UP}` };
     const inPart = (t) => !part || (part === 'morning') === (eastern(t).minute < 12 * 60);
     const asked = /^\d{1,2}:\d{2}$/.test(time || '') ? Number(time.split(':')[0]) * 60 + Number(time.split(':')[1]) : null;
+    if (byPhone) {
+      const said = conv.messages.filter((m) => m.role === 'user').map((m) => m.text || '');
+      const sheAsked = conv.messages.some((m) => m.role === 'ai' && /\bday\b/i.test(String(m.text).replace(/help you today/i, '')));
+      const anyDay = said.some((text) => ANY_DAY.test(text));
+      // The model may not pick a day for them.
+      if (!date && anyDay) date = eastern(open[0]).date;
+      else if (!date || !(sheAsked || anyDay || said.some((text) => DAY_SAID.test(text)))) return { answer: 'ask for a day', times: [], note: 'Call no more tools now. Ask in one short sentence which day works best for them, and name no days or times.' };
+      // The model may not quietly move them to a weekday either.
+      if (onlyWeekend(said.at(-1) || '')) {
+        const next = open.find((t) => eastern(t).date >= date) || open.at(-1);
+        return { requested: 'nothing open that day', times: [], note: `Call no more tools now. Say that calls are Monday to Friday only, and ask if ${sayDay(next)} works or if another weekday is better. Name no times yet.` };
+      }
+    }
     if (date) {
       const day = open.filter((t) => eastern(t).date === date);
       const exact = asked !== null && day.find((t) => eastern(t).minute === asked);
@@ -220,8 +248,10 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
       if (exact) return { requested: 'open', times: [option(exact)], ...(await bookCall({ id: exact.toISOString() }, { picked: true })) };
       const near = day.filter(inPart);
       if (near.length && asked !== null) return { requested: 'not open', times: near.sort((a, b) => Math.abs(eastern(a).minute - asked) - Math.abs(eastern(b).minute - asked)).slice(0, 3).sort((a, b) => a - b).map(option), note: 'Say that the time they asked for is not open, and offer these.' };
+      if (byPhone && day.length) return { times: acrossDay(near.length ? near : day), note: `${near.length ? '' : `Say that nothing is open that ${part}. `}Offer these, and ask which one works or if they would like another time that day.` };
       if (near.length) return { times: near.slice(0, 12).map(option), note: 'Offer two or three of these, not all of them.' };
       const later = open.filter((t) => eastern(t).date > date && inPart(t));
+      if (byPhone) { const next = later[0] || open.at(-1); return { requested: 'nothing open that day', times: [], note: `Say that nothing is open that day, and ask if ${sayDay(next)} works or if another day is better. If they say yes, call find_times with the date ${eastern(next).date}.` }; }
       return { requested: 'nothing open that day', times: spread(later.length ? later : open) };
     }
     const fits = open.filter((t) => inPart(t) && (asked === null || eastern(t).minute === asked));
@@ -244,7 +274,10 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
     // They just said another time than the one the model is about to book.
     const said = timesSaid(latest);
     if (!picked && said.length && !said.includes(minute)) return findTimes({ date, time: clock24(said.at(-1)) });
-    if (breaks(start, now) || !(await open())) return { answer: 'not open', ...(await findTimes({ date, time: clock24(minute) })), note: 'That time is not open. Offer these instead.' };
+    if (breaks(start, now) || !(await open())) {
+      const others = await findTimes({ date, time: clock24(minute) });
+      return { answer: 'not open', ...others, note: others.times.length ? 'That time is not open. Offer these instead.' : others.note };
+    }
     const missing = [...missingFrom(conv.contact), ...alsoMissing()];
     if (missing.length) return { answer: 'missing details', missing, note: `Ask for these, without repeating the ones you have. ${byPhone ? 'Save them with save_details, then call book_call again.' : 'Email and phone are typed in the box below the chat.'}` };
 
@@ -295,7 +328,7 @@ function forVisitor(conv, { times = openTimes, free = times === openTimes ? free
   }
 
   return {
-    tools,
+    tools: byPhone ? phoneTools : tools,
     rules: () => rules(conv, clock(), byPhone),
     booked: () => hasCall(conv, clock()),
     async run(name, args) {

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const axios = require('axios');
 const express = require('express');
 const WebSocket = require('ws');
 const Conversation = require('../models/conversations');
@@ -15,6 +16,7 @@ const { createSession } = require('../companyPhone/session');
 const { attach, newConversation, PATH } = require('../companyPhone/relay');
 const { createRouter } = require('../companyPhone/route');
 const { memoryStore } = require('../companyPhone/store');
+const { pretendTimes } = require('../evals/arwin/bookings');
 const { finishCall, worthSaving } = require('../companyPhone/finish');
 
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -78,7 +80,7 @@ test('details are checked before they are saved', async (t) => {
     for (const args of [{ name: 'Jamie Carter', needs: 'a new website' }, { email: 'jamie at example' }, { email: 'Jamie@Example.org' }, { phone: '555-0142' }, { phone: '470 555 0142' }, { name: '12' }]) results.push(await helper.run('save_details', args));
     return { reply: `You said ${question}` };
   } });
-  await brain.turn('hi');
+  await brain.turn('Jamie Carter, there is a dot in my address, 470 555 0142');
   assert.deepEqual(conv.toObject().contact, { phone: '4705550142', name: 'Jamie Carter', projectGoals: 'a new website', email: 'jamie@example.org' });
   assert.deepEqual(results.map((r) => Boolean(r.problems)), [false, true, false, true, false, true]);
   assert.match(results[2].notes[0], /Read the email/);
@@ -91,6 +93,41 @@ test('the phone rules never send a caller to a box to type in', () => {
   assert.match(rules, /save_details/);
   assert.match(booking.forVisitor(conv, { clock: () => OPEN }).rules(), /typed in the box below the chat/);
   assert.match(SYSTEM_PROMPT, /AI assistant/);
+});
+
+test('on the phone she asks for a day, then offers up to three times on it', async (t) => {
+  quiet(t);
+  const conv = newConversation(SID, '+14045550123');
+  conv.messages.push({ role: 'user', text: 'I would like to book a call' });
+  const all = pretendTimes(OPEN).filter((x) => booking.eastern(x).date !== '2027-01-08' && !(booking.eastern(x).date === '2027-01-11' && booking.eastern(x).minute < 720));
+  const make = (byPhone) => booking.forVisitor(conv, { byPhone, clock: () => OPEN, times: async () => all, db: { save: async () => {} } });
+  const phone = make(true);
+  const find = (args) => phone.run('find_times', args);
+  const hours = (r) => r.times.map((x) => x.say.replace(/^.* at | Eastern$/g, ''));
+  assert.match(phone.rules(), /first ask which day/);
+  assert.doesNotMatch(make(false).rules(), /first ask which day/);
+  for (const args of [{}, { part: 'morning' }, { time: '14:00' }, { date: '2027-01-07' }]) { // she may not pick the day herself
+    const r = await find(args);
+    assert.equal(r.answer, 'ask for a day');
+    assert.deepEqual(r.times, []);
+    assert.match(r.note, /which day/);
+  }
+  conv.messages.push({ role: 'user', text: 'Any day is fine' });
+  assert.match((await find({})).times[0].say, /January 6/);
+  conv.messages.pop();
+  conv.messages.push({ role: 'ai', text: 'What day works best?' }, { role: 'user', text: 'Thursday' });
+  assert.deepEqual(hours(await find({ date: '2027-01-07' })), ['10 AM', '12:30 PM', '3:30 PM']);
+  assert.ok(hours(await find({ date: '2027-01-07', part: 'morning' })).every((x) => /AM/.test(x)));
+  assert.equal((await find({ date: '2027-01-07', time: '14:00' })).answer, 'missing details'); // their own time, and it is open
+  const none = await find({ date: '2027-01-11', part: 'morning' });
+  assert.match(none.note, /nothing is open that morning/);
+  assert.equal(none.times.length, 3);
+  for (const date of ['2027-01-08', '2027-01-09']) { // a full day, and a Saturday
+    const r = await find({ date });
+    assert.deepEqual(r.times, []);
+    assert.match(r.note, /Monday, January 11/);
+  }
+  assert.equal((await make(false).run('find_times', {})).times.length, 3); // the website still offers three days
 });
 
 // A visitor who picks a time, with a pretend calendar.
@@ -138,7 +175,7 @@ test('an earlier cancelled call never blocks a new one, and a refusal is not ask
       clock: () => OPEN, times: async () => [start], free: async () => free, notify: async () => {}, book: async () => ({ calendarEventId: 'x' }),
       db: { save: async () => {}, claim: async () => true, tooMany: async () => false, upcoming: async () => [old] }
     } });
-    for (const line of ['The first one', 'Yes', 'Thank you']) { const out = await brain.turn(line); await brain.said(out.reply); }
+    for (const line of ['The first one, and use 470 555 0142', 'Yes', 'Thank you']) { const out = await brain.turn(line); await brain.said(out.reply); }
     assert.deepEqual(answers, free ? ['ask for a yes', 'booked', 'already booked'] : ['ask for a yes', 'not booked', 'not booked']);
     assert.equal(old.booking.status, free ? 'cancelled' : 'booked');
   }
@@ -180,10 +217,80 @@ test('she asks a hidden caller for a number once before hanging up, but not a sa
   assert.equal((await caller('+14045550123', 'done').turn('bye')).ending, 'done');
 });
 
+test('she never hangs up on someone who is still talking business', async (t) => {
+  noSaving(t);
+  const ends = async (...lines) => {
+    const conv = newConversation(SID, '+14045550123');
+    const brain = createBrain({ conv, callerId: '4045550123', canBook: false, ask: async ({ booking: helper }) => { await helper.run('end_call', { reason: 'done' }); return { reply: 'ok' }; } });
+    let out;
+    for (const line of lines) out = await brain.turn(line);
+    return out.ending;
+  };
+  for (const lines of [['I would like to book a free consultation.'], ['Thanks, I want to book a call'], ['Hi', 'Yes, that time is good.']]) assert.equal(await ends(...lines), null, lines.at(-1));
+  for (const lines of [['Sorry, wrong number'], ['Hi', "No, that's everything"], ['Hi', 'Thank you so much'], ['Hi', 'Okay, bye']]) assert.equal(await ends(...lines), 'done', lines.at(-1));
+});
+
+test('when the model says nothing it is asked once more, and then she asks the caller to repeat', async (t) => {
+  noSaving(t); quiet(t);
+  for (const second of ['Which day works best for you?', '']) {
+    const replies = ['', second];
+    const mock = t.mock.method(axios, 'post', async (url) => { if (!/chat\/completions/.test(url)) throw new Error('offline'); return { data: { choices: [{ message: { content: replies.shift() } }] } }; });
+    const conv = newConversation(SID, '+14045550123');
+    assert.equal((await createBrain({ conv, callerId: '4045550123', canBook: false }).turn('I want to book')).reply, second || LINES.again);
+    assert.equal(replies.length, 0);
+    mock.mock.restore();
+  }
+});
+
+// From a practice call, January 2: "How about Saturday?" got Monday's times, without a word about Saturday.
+test('a caller who asks for the weekend is told, not moved to another day', async (t) => {
+  quiet(t);
+  const find = async (text, args) => {
+    const conv = newConversation(SID, '+14045550123');
+    conv.messages.push({ role: 'ai', text: 'What day works best for you?' }, { role: 'user', text });
+    return booking.forVisitor(conv, { byPhone: true, clock: () => OPEN, times: async () => pretendTimes(OPEN), db: { save: async () => {} } }).run('find_times', args);
+  };
+  for (const text of ['How about Saturday?', 'This weekend', 'Sunday at noon']) {
+    const r = await find(text, { date: '2027-01-11' });
+    assert.deepEqual(r.times, [], text);
+    assert.match(r.note, /Monday to Friday only.*Monday, January 11/);
+  }
+  for (const text of ['Not Saturday, Monday', 'Right after the weekend', 'I am away Saturday, so any day after']) assert.equal((await find(text, { date: '2027-01-11' })).times.length, 3, text);
+});
+
+// From a practice call, January 2: "Thursday works" was saved as Keisha Morgan.
+test('a name, email address or number that nobody said is never saved', async (t) => {
+  noSaving(t);
+  const save = async (said, args, asked) => {
+    const conv = newConversation(SID, '+14045550123');
+    if (asked) conv.messages.push({ role: 'ai', text: asked });
+    await createBrain({ conv, callerId: '4045550123', canBook: false, ask: async ({ booking: helper }) => { await helper.run('save_details', args); return { reply: 'ok' }; } }).turn(said);
+    return conv.toObject().contact;
+  };
+  for (const args of [{ name: 'Keisha Morgan' }, { email: 'keisha@example.org' }, { phone: '678 555 0188' }]) assert.deepEqual(await save('Thursday works.', args, 'Which day works best for you?'), { phone: '4045550123' });
+  assert.equal((await save('Hi, this is Maria Lopez with Brightpath', { name: 'Maria Lopez' })).name, 'Maria Lopez');
+  assert.equal((await save("It's J A M I E", { name: 'Jamie' })).name, 'Jamie');
+  assert.equal((await save('Jon Smith', { name: 'John Smith' }, 'What is your name?')).name, 'John Smith');
+  assert.equal((await save('Call me at six seven eight five five five zero one eight eight', { phone: '6785550188' })).phone, '6785550188');
+});
+
+test('open times that were looked up are always said', async (t) => {
+  noSaving(t); quiet(t);
+  const say = async (reply, args) => {
+    const conv = newConversation(SID, '+14045550123');
+    return (await createBrain({ conv, callerId: '4045550123', canBook: true, ask: async ({ booking: helper }) => { await helper.run('find_times', args); return { reply }; }, bookingOptions: { clock: () => OPEN, times: async () => pretendTimes(OPEN), db: { save: async () => {} } } }).turn('Thursday works')).reply;
+  };
+  assert.equal(await say('Which time works?', { date: '2027-01-07' }), 'On Thursday, January 7, I have 10 AM, 12:30 PM or 3:30 PM Eastern. Which one works, or would you like another time that day?');
+  assert.match(await say('Sorry?', { date: '2027-01-07', time: '18:00' }), /^That time is not open\. On Thursday/);
+  assert.equal(await say('I have 10 AM or 3:30 PM.', { date: '2027-01-07' }), 'I have 10 AM or 3:30 PM.');
+  assert.equal(await say('Nothing that day. Would Monday work?', { date: '2027-01-09' }), 'Nothing that day. Would Monday work?');
+});
+
 test('a spelled email address is saved the first time, whatever the model makes of it', async (t) => {
   noSaving(t);
   for (const [said, given, saved] of [['F R O Z Z E L@me.com.', 'f r o z z e l@me.com', 'frozzel@me.com'], ['F R O Z Z E L@me.com.', 'L@me.com', 'frozzel@me.com'], ['frozzel at me dot com', 'frozzel@me', 'frozzel@me.com'], ['No, with one Z', 'frozel@me.com', 'frozel@me.com']]) {
     const conv = newConversation(SID, '+14045550123');
+    conv.messages.push({ role: 'ai', text: 'What is your email address?' });
     await createBrain({ conv, callerId: '4045550123', canBook: false, ask: async ({ booking: helper }) => { await helper.run('save_details', { email: given }); return { reply: 'ok' }; } }).turn(said);
     assert.equal(conv.contact.email, saved);
   }
@@ -408,7 +515,7 @@ test('a whole call over a real socket, beside the restaurant line', async (t) =>
   ws.on('message', (d) => heard.push(JSON.parse(d)));
   const send = (m) => ws.send(JSON.stringify(m));
   send({ type: 'setup', callSid: SID, from: '+14045550123' }); await pause(40);
-  send({ type: 'prompt', voicePrompt: 'How much is a chatbot?', last: true }); await pause(40);
+  send({ type: 'prompt', voicePrompt: 'This is Jamie Carter. How much is a chatbot?', last: true }); await pause(40);
   assert.equal(heard[0].token, aloud(LINES.greeting));
   assert.equal(heard[1].token, 'It starts at 2,500 dollars.');
   ws.close(); await pause(40);
